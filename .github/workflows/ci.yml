@@ -1,4 +1,4 @@
-# Publishes the hello world page to GitHub Pages from main. Pull requests only check the script.
+# Tests every change, and publishes main to GitHub Pages once its tests pass.
 name: CI
 on:
   push:
@@ -12,13 +12,41 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      # Keeps a later move to MySQL possible.
+      mysql:
+        image: mysql:5.7
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
-      - run: node --check --input-type=module < site/hello.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: npm ci
+      - run: npm run check-types
+      - run: npm test
+        env:
+          TEST_MYSQL_URL: mysql://root@127.0.0.1:3306/mysql
+      - name: Check the Edge Function
+        run: deno check --node-modules-dir=none --config supabase/functions/api/deno.json supabase/functions/api/index.ts
+      - name: Check the site builds
+        run: npm run build
+        env:
+          VITE_API_URL: https://api.example.com/
 
   deploy:
     needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Waits until the VITE_API_URL repository variable is set (README → Setup).
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.VITE_API_URL != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,8 +59,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4

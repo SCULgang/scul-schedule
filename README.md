@@ -1,19 +1,130 @@
 # SCUL Schedule
 
-For now, this is a hello world page that tests GitHub Pages and signing in with scul.org. It shows
-the signed-in pilot's name, and forgets it when the page is reloaded.
+Finds a time for SCUL events, at [schedule.scul.org](https://schedule.scul.org).
 
-It only reads scul.org's signed reply, without checking the signature. That's fine for showing a
-name, but nothing may rely on it.
+- **Pilots** sign in with scul.org, see the open schedules they're invited to, and mark each
+  morning (7–12), day (12–17) and night (17–22) yes, maybe or no.
+- **Admins** (scul.org's **Administrator** group) create schedules and choose who can fill them
+  out. They see every time that **more than half of the pilots who responded** can make, and who
+  those pilots are, then pick one. They can also pick a time that isn't on that list.
+
+Yes and maybe both count as available, and are listed separately. Blank counts as unavailable.
+Other pilots see how many people can make a time, but only admins see who.
+
+## How it works
+
+| Part | Where |
+|---|---|
+| Website (React), on GitHub Pages | `src/` |
+| API, with all the rules; doesn't know where it's hosted | `supabase/functions/_shared/scheduler/` |
+| Supabase hosting for the API | `supabase/functions/api/index.ts` |
+| Tables | `schema.sql`, plus `mysql.sql` for MySQL, next to the API |
+
+The website only knows the API's address. It has no Supabase client or key, and the tables are
+closed to Supabase's public roles.
+
+### Signing in
+
+1. The site sends the pilot to `scul.org/graphql/sso?app=schedule&state=…`.
+2. scul.org has them log in if needed, then sends them back with a signed, 60-second assertion.
+3. The API checks the signature, refuses reused assertions, refreshes pilots and admins from
+   scul.org, and returns a 12-hour session token. The database only stores the token's hash.
+
+`scul.org/graphql/whoami` isn't signed, so anyone could fake its answer to the API. The site only
+uses it to end a session when a different pilot, or nobody, is logged in to scul.org. Changes to
+pilots and admins on scul.org reach the scheduler the next time anyone signs in here.
+
+## Development
+
+```bash
+npm ci
+npm run dev:api   # the real API, on a temporary in-memory Postgres
+npm run dev       # http://localhost:5173, in a second terminal
+```
+
+Use "Sign in locally" with a pilot id: 1 is an admin, and 2–7 are pilots. This isn't in the
+built site.
+
+`npm test` covers Postgres. To cover MySQL 5.7 too, as CI does:
+
+```bash
+docker run --rm -d -p 3307:3306 -e MYSQL_ALLOW_EMPTY_PASSWORD=yes mysql:5.7
+TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
+```
 
 ## Setup
 
-1. **Pages:** in this repository's **Settings → Pages**, set the source to **GitHub Actions** and
-   the custom domain to `schedule.scul.org`.
-2. **DNS:** add a `CNAME` record from `schedule` to `sculgang.github.io`. Turn on **Enforce
-   HTTPS** in the Pages settings once GitHub has issued the certificate.
-3. **scul.org:** sign-in works once scul.org's `/graphql/sso` is live, has its signing key, and
-   sends the `schedule` app back to `https://schedule.scul.org/`.
+1. **scul.org:** its `/graphql/whoami` and `/graphql/sso` need to be live, with a signing key and
+   the `schedule` callback. If another app already uses a signing key, keep it. You only need its
+   public half here:
 
-Changes are published when they reach `main`. Sign-in always returns to
-`https://schedule.scul.org/`, so it can't be tested from another address.
+   ```bash
+   openssl pkey -in sso.key -pubout -out sso.pub
+   ```
+
+   Never put the private key in this repository or Supabase.
+2. **Database:** create a Supabase project, then run **all** of
+   `supabase/functions/_shared/scheduler/schema.sql` in its SQL editor. The last part closes the
+   tables to the public, so don't skip it.
+3. **API:** with the [Supabase CLI](https://supabase.com/docs/guides/cli):
+
+   ```bash
+   npx supabase login
+   npx supabase secrets set --project-ref <ref> SSO_PUBLIC_KEY="$(cat sso.pub)"
+   npx supabase functions deploy api --project-ref <ref>
+   ```
+
+   Supabase sets `SUPABASE_DB_URL` itself. Optional secrets: `ALLOWED_ORIGIN` (default
+   `https://schedule.scul.org`), `SCUL_GRAPHQL_URL` (default `https://scul.org/graphql`) and
+   `READ_ONLY`.
+4. **GitHub:** in the repository's settings:
+   - **Pages → Source:** GitHub Actions.
+   - **Pages → Custom domain:** `schedule.scul.org`. The site must be at the root of its domain.
+   - **Secrets and variables → Actions → Variables:** set `VITE_API_URL` to
+     `https://<ref>.supabase.co/functions/v1/api`.
+5. **DNS:** add a `CNAME` record from `schedule` to `sculgang.github.io`. Once GitHub has
+   issued the certificate, turn on **Enforce HTTPS**.
+6. Run the **CI** workflow on `main`. It publishes the site if the tests pass.
+
+After changing the API, deploy the function again. CI only publishes the website.
+
+## Moving to sculdb
+
+The rules and queries run unchanged on Postgres and MySQL 5.7, and CI tests both, along with
+copying the data across. To keep it that way:
+
+- Only `supabase/functions/api/index.ts` may depend on Supabase.
+- Queries can't use `RETURNING`, `ON CONFLICT`, CTEs, window functions or JSON columns. Don't
+  rely on foreign keys or `CHECK` constraints either.
+- Pilot ids are scul.org's own, so they don't change in the move.
+
+**Before the move**
+
+1. Create the tables: `schema.sql` down to `POSTGRES ONLY`, then `mysql.sql`.
+2. Serve `handleRequest` from scul.org's server, with its own plain `Kysely` instance. It needs
+   the unread request, and sends its own CORS headers.
+3. Use the same `SSO_PUBLIC_KEY`.
+4. Deploy it, but don't let anyone use it yet: the copy needs empty tables, and signing in adds
+   pilots. Rehearse the copy on a scratch database first.
+
+The steps specific to scul.org's server are kept privately.
+
+**The move**
+
+1. Stop changes on Supabase: `npx supabase secrets set --project-ref <ref> READ_ONLY=true`.
+   Check that saving now fails, then wait 10 minutes for older function instances to stop.
+2. Back up both databases, then copy the data:
+
+   ```bash
+   SOURCE_URL='postgres://…' TARGET_URL='mysql://…' npm run copy-data
+   ```
+
+   This reads Supabase at a single point in time. It stops if any target table has rows, and
+   saves either everything or nothing. Sessions aren't copied, so pilots sign in again.
+3. Set the `VITE_API_URL` repository variable to the new address, run the **CI** workflow, and
+   check some schedules.
+4. Leave Supabase read-only as a fallback, then delete it once you're happy. Going back means
+   restoring the old address and turning off `READ_ONLY`. Anything saved to sculdb in the
+   meantime won't be in Supabase.
+
+The website's code doesn't change.

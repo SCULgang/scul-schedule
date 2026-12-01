@@ -2,18 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Keeps the sign-in assertion in the address from reaching any other site. -->
     <meta name="referrer" content="no-referrer" />
     <meta name="robots" content="noindex" />
     <title>SCUL Schedule</title>
     <link rel="icon" href="data:," />
-    <script type="module" src="hello.js"></script>
   </head>
   <body>
-    <h1>Hello, world</h1>
-    <p id="message" role="status">You're not signed in.</p>
-    <button id="sign-in" type="button">Sign in with scul.org</button>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
