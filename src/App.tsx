@@ -3,7 +3,7 @@ import { NewSchedule } from "./components/NewSchedule";
 import { ScheduleCard } from "./components/ScheduleCard";
 import { Notice } from "./components/ui";
 import { API_URL, type Dashboard, type Operations, RequestError, request } from "./lib/api";
-import { clearToken, finishSignIn, loadToken, startSignIn, whoami } from "./lib/auth";
+import { clearToken, finishSignIn, loadToken, logOutOfScul, startSignIn, whoami } from "./lib/auth";
 
 /** Runs an operation, then reloads the dashboard. */
 export type Call = <Op extends keyof Operations>(
@@ -73,9 +73,11 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
     }
   };
 
-  const signOut = async () => {
+  const logOut = async () => {
     if (token) await request("signOut", {}, token).catch(() => {});
     forget();
+    // Local sign-ins have no scul.org login to end.
+    if (!import.meta.env.DEV) logOutOfScul();
   };
 
   return (
@@ -86,8 +88,8 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
           <p>
             {dashboard.me.name}
             {dashboard.me.isAdmin && " (admin)"}{" "}
-            <button type="button" className="link" onClick={signOut}>
-              Sign out of scheduling
+            <button type="button" className="link" onClick={logOut}>
+              Log out of scul.org on all devices
             </button>
           </p>
         )}

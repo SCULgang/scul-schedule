@@ -37,6 +37,13 @@ closed to Supabase's public roles.
 uses it to end a session when a different pilot, or nobody, is logged in to scul.org. Changes to
 pilots and admins on scul.org reach the scheduler the next time anyone signs in here.
 
+### Logging out
+
+Logging out ends the session here, then sends the pilot to
+`scul.org/logout?returnTo=https://schedule.scul.org/`. That logs them out of scul.org on every
+device and sends them back. Scheduler sessions on their other devices end the next time the site
+loads there, when it checks `whoami`.
+
 ## Development
 
 ```bash
@@ -57,9 +64,9 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
 
 ## Setup
 
-1. **scul.org:** its `/graphql/whoami` and `/graphql/sso` need to be live, with a signing
-   key. The `schedule` app needs no registration. If another app already uses a signing key, keep it. You only need its
-   public half here:
+1. **scul.org:** `/graphql/whoami`, `/graphql/sso` and `/logout` need to be live, with a signing
+   key. The `schedule` app needs no registration. If another app already uses a signing key, keep
+   it. You only need its public half here:
 
    ```bash
    openssl pkey -in sso.key -pubout -out sso.pub
