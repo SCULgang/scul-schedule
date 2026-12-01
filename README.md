@@ -18,5 +18,14 @@ name, but nothing may rely on it.
    scul.org on every device, then comes back here. Signing in again should then ask for a password.
 
 Changes are published when they reach `main`. Sign-in always returns to
-`https://schedule.scul.org/auth/callback`, so it can't be tested from another address. Publishing
-copies `site/index.html` there.
+`https://schedule.scul.org/auth/callback`, so it can't be tested from another address. The build
+puts a copy of the page there.
+
+## Development
+
+The page is TypeScript, built with Vite. `npm run build` checks the types and builds it.
+
+```bash
+npm ci
+npm run build
+```
