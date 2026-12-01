@@ -1,13 +1,27 @@
-// Tests signing in with scul.org: goes to scul.org/graphql/sso, which sends the pilot back here
-// with a signed assertion, then shows the name in it.
+// Tests signing in with scul.org: goes to scul.org/graphql/sso, which sends the pilot back to
+// /auth/callback (a copy of this page) with a signed assertion, then shows the name in it.
 //
 // This only reads the assertion. It doesn't check the signature, so the name isn't proof of who
 // someone is. That's fine for showing it, but nothing may rely on it: the scheduler's API checks
 // the signature before it trusts anyone.
 const STATE = "schedule-sso-state";
-const message = document.getElementById("message");
 
-document.getElementById("sign-in").addEventListener("click", () => {
+/** What this page reads from the assertion. None of it has been checked. */
+interface Claims {
+  name?: string;
+  aud?: string;
+  iss?: string;
+}
+
+function element(id: string): HTMLElement {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`The page has no #${id}`);
+  return found;
+}
+
+const message = element("message");
+
+element("sign-in").addEventListener("click", () => {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const state = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
   sessionStorage.setItem(STATE, state);
@@ -15,8 +29,8 @@ document.getElementById("sign-in").addEventListener("click", () => {
 });
 
 /** What the assertion (a JWT) says. Callsigns can have any characters, so it's decoded as UTF-8. */
-function readClaims(assertion) {
-  const base64 = assertion.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+function readClaims(assertion: string): Claims {
+  const base64 = (assertion.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/");
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   return JSON.parse(new TextDecoder().decode(bytes));
 }
@@ -25,7 +39,7 @@ const params = new URLSearchParams(location.search);
 const assertion = params.get("assertion");
 if (assertion) {
   // Take it out of the address and the browser's history.
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", "/");
   const expected = sessionStorage.getItem(STATE);
   sessionStorage.removeItem(STATE);
   try {

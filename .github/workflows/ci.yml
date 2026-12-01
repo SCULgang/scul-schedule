@@ -1,4 +1,4 @@
-# Publishes the hello world page to GitHub Pages from main. Pull requests only check the script.
+# Publishes the hello world page to GitHub Pages from main. Pull requests only check that it builds.
 name: CI
 on:
   push:
@@ -14,7 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --check --input-type=module < site/hello.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
 
   deploy:
     needs: test
@@ -31,8 +36,14 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
