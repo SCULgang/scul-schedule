@@ -26,9 +26,12 @@ closed to Supabase's public roles.
 ### Signing in
 
 1. The site sends the pilot to `scul.org/graphql/sso?app=schedule&state=…`.
-2. scul.org has them log in if needed, then sends them back with a signed, 60-second assertion.
-3. The API checks the signature, refuses reused assertions, refreshes pilots and admins from
-   scul.org, and returns a 12-hour session token. The database only stores the token's hash.
+2. scul.org has them log in if needed, then sends them to `schedule.scul.org/auth/callback` (a
+   copy of the site's page) with a signed, 60-second assertion and the same `state`.
+3. The site checks `state`. If it's wrong, the site only asks the API to use the assertion up.
+4. Otherwise, the API checks the signature, uses the assertion up (refusing reused ones),
+   refreshes pilots and admins from scul.org, and returns a 12-hour session token. The database
+   only stores the token's hash.
 
 `scul.org/graphql/whoami` isn't signed, so anyone could fake its answer to the API. The site only
 uses it to end a session when a different pilot, or nobody, is logged in to scul.org. Changes to
@@ -54,8 +57,8 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
 
 ## Setup
 
-1. **scul.org:** its `/graphql/whoami` and `/graphql/sso` need to be live, with a signing key and
-   the `schedule` callback. If another app already uses a signing key, keep it. You only need its
+1. **scul.org:** its `/graphql/whoami` and `/graphql/sso` need to be live, with a signing
+   key. The `schedule` app needs no registration. If another app already uses a signing key, keep it. You only need its
    public half here:
 
    ```bash

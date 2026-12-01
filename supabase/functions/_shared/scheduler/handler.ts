@@ -1,7 +1,7 @@
 // The API as a standard web Request → Response function, which any server can host.
 import type { Kysely } from "kysely";
 import { ApiError, type RosterPilot, verifyAssertion } from "./auth.ts";
-import { runOperation, type SchedulerDB, signIn, signOut } from "./core.ts";
+import { consumeAssertion, runOperation, type SchedulerDB, signIn, signOut } from "./core.ts";
 
 export interface ApiOptions {
   db: Kysely<SchedulerDB>;
@@ -41,11 +41,13 @@ export async function handleRequest(req: Request, options: ApiOptions): Promise<
     const { op, ...args } = (body ?? {}) as Record<string, unknown>;
     if (typeof op !== "string") throw new ApiError(400, "Unknown operation.");
 
-    if (op === "signIn") {
+    if (op === "signIn" || op === "discard") {
       if (typeof args.assertion !== "string") throw new ApiError(400, "No sign-in from scul.org was sent.");
-      // Verified first, so strangers can't make us fetch the roster.
+      // Verified and used up first, so only a new, genuine assertion makes us fetch the roster.
       const assertion = await verifyAssertion(args.assertion, options.ssoPublicKey);
-      return reply(200, await signIn(options.db, assertion, await options.roster()));
+      await consumeAssertion(options.db, assertion);
+      if (op === "discard") return reply(200, null);
+      return reply(200, await signIn(options.db, assertion.pilotId, await options.roster()));
     }
     const token = /^Bearer ([\da-f]{64})$/.exec(req.headers.get("Authorization") ?? "")?.[1];
     if (!token) throw new ApiError(401, "Please sign in.");

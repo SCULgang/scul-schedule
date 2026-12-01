@@ -1,6 +1,7 @@
 // Signing in with scul.org:
 //   1. go to scul.org/graphql/sso, which has the pilot log in if they aren't already
-//   2. it sends them back to this page with a signed, one-use, 60-second assertion
+//   2. it sends them back to /auth/callback, a copy of this page (see vite.config.ts), with a
+//      signed, one-use, 60-second assertion
 //   3. the API checks that and swaps it for a session token
 // /graphql/whoami says who is logged in to scul.org in this browser. It isn't proof of anything,
 // so it's only used to drop a session that no longer matches. It never grants access.
@@ -23,17 +24,19 @@ export function startSignIn() {
 
 /**
  * The assertion in the address, if scul.org just sent the pilot back; also takes it out of the
- * address. Throws when this browser didn't start the sign-in: the link could be someone else's,
- * meant to get this pilot answering as them.
+ * address. Throws when this tab didn't start the sign-in: the link could be someone else's,
+ * meant to get this pilot answering as them. The API is still asked to use that assertion up,
+ * so it can't be used later.
  */
 export function takeAssertion(): string | null {
   const params = new URLSearchParams(location.search);
   const assertion = params.get("assertion");
   if (!assertion) return null;
-  history.replaceState(null, "", location.pathname + location.hash);
+  history.replaceState(null, "", "/");
   const expected = sessionStorage.getItem(STATE);
   sessionStorage.removeItem(STATE);
   if (!expected || params.get("state") !== expected) {
+    request("discard", { assertion }).catch(() => {});
     throw new Error("That sign-in didn't start in this tab. Please sign in again.");
   }
   return assertion;

@@ -1,9 +1,9 @@
 // What the website and the API agree on. The website knows nothing else about the backend, so
 // any server that answers these requests can replace Supabase.
 //
-// Every request is POST <VITE_API_URL> with a JSON body { op, ...args } and, except for signIn,
-// an "Authorization: Bearer <session token>" header. Replies are the result as JSON, or
-// { error: string } with a 4xx/5xx status. 401 means: sign in again.
+// Every request is POST <VITE_API_URL> with a JSON body { op, ...args } and, except for signIn
+// and discard, an "Authorization: Bearer <session token>" header. Replies are the result as
+// JSON, or { error: string } with a 4xx/5xx status. 401 means: sign in again.
 
 export const SLOTS = ["morning", "day", "night"] as const;
 export type Slot = (typeof SLOTS)[number];
@@ -53,6 +53,8 @@ export interface Dashboard {
 export interface Operations {
   /** Swaps an assertion from scul.org's /graphql/sso for a session. */
   signIn: { args: { assertion: string }; result: { token: string } };
+  /** Uses up an assertion without signing in, for one that arrived with the wrong state. */
+  discard: { args: { assertion: string }; result: null };
   signOut: { args: object; result: null };
   dashboard: { args: object; result: Dashboard };
   /** Replaces your answers. Sending none withdraws your response. */

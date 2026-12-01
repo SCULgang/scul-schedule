@@ -129,6 +129,29 @@ describe.each(databases)("API on %s", (_name, open) => {
       expect((await api.post({ op: "signIn", assertion: jwt })).status).toBe(401);
     });
 
+    it("uses an assertion up before fetching the roster, even if the sign-in then fails", async () => {
+      const jwt = await assertion();
+      const roster = vi.spyOn(api.options, "roster").mockRejectedValue(new Error("scul.org is down"));
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await api.post({ op: "signIn", assertion: jwt })).status).toBe(500);
+      expect((await api.post({ op: "signIn", assertion: jwt })).status).toBe(401);
+      expect(roster).toHaveBeenCalledTimes(1);
+      log.mockRestore();
+      roster.mockRestore();
+    });
+
+    it("discards a genuine assertion without signing in or fetching the roster", async () => {
+      const jwt = await assertion();
+      const other = await generateKeyPair("ES256");
+      const roster = vi.spyOn(api.options, "roster");
+      expect((await api.post({ op: "discard", assertion: await assertion({}, other.privateKey) })).status).toBe(401);
+      const res = await api.post({ op: "discard", assertion: jwt });
+      expect([res.status, await res.json()]).toEqual([200, null]);
+      expect((await api.post({ op: "signIn", assertion: jwt })).status).toBe(401);
+      expect(roster).not.toHaveBeenCalled();
+      roster.mockRestore();
+    });
+
     it("refuses assertions that are forged, expired, long-lived or for another app", async () => {
       const now = Math.floor(Date.now() / 1000);
       const other = await generateKeyPair("ES256");

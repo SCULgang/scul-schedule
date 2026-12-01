@@ -153,12 +153,11 @@ async function refreshPilots(db: Db, roster: RosterPilot[]) {
   });
 }
 
-/** Starts a session for a verified assertion, which can only be used once. */
-export async function signIn(db: Db, assertion: Assertion, roster: RosterPilot[], now = new Date()) {
+/** Uses up a verified assertion, or refuses it if it already was. */
+export async function consumeAssertion(db: Db, assertion: Assertion, now = new Date()) {
   // Kept an hour past expiry, to be safe against clock differences.
   const stale = new Date(now.getTime() - 3_600_000).toISOString();
   await db.deleteFrom("scheduler_used_assertion").where("expires_at", "<", stale).execute();
-  await db.deleteFrom("scheduler_session").where("expires_at", "<", now.toISOString()).execute();
   try {
     await db
       .insertInto("scheduler_used_assertion")
@@ -168,8 +167,13 @@ export async function signIn(db: Db, assertion: Assertion, roster: RosterPilot[]
     if (isDuplicate(e)) throw new ApiError(401, "That sign-in was already used. Please sign in again.");
     throw e;
   }
+}
+
+/** Starts a session for the pilot in an assertion that consumeAssertion has just accepted. */
+export async function signIn(db: Db, pilotId: number, roster: RosterPilot[], now = new Date()) {
+  await db.deleteFrom("scheduler_session").where("expires_at", "<", now.toISOString()).execute();
   // Checked before the refresh, so an empty roster can't take everyone off it.
-  if (!roster.some((p) => p.id === assertion.pilotId)) throw new ApiError(403, "You aren't on the SCUL roster.");
+  if (!roster.some((p) => p.id === pilotId)) throw new ApiError(403, "You aren't on the SCUL roster.");
   try {
     await refreshPilots(db, roster);
   } catch (e) {
@@ -184,7 +188,7 @@ export async function signIn(db: Db, assertion: Assertion, roster: RosterPilot[]
     .insertInto("scheduler_session")
     .values({
       token_hash: await sha256(token),
-      pilot_id: assertion.pilotId,
+      pilot_id: pilotId,
       expires_at: new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString(),
     })
     .execute();
@@ -441,7 +445,7 @@ type Handler = (db: Db, me: PilotRow, args: Record<string, unknown>) => Promise<
 
 /** Every operation that needs a session, except signOut. */
 const operations: Record<
-  Exclude<keyof Operations, "signIn" | "signOut">,
+  Exclude<keyof Operations, "signIn" | "discard" | "signOut">,
   { admin: boolean; writes: boolean; run: Handler }
 > = {
   dashboard: { admin: false, writes: false, run: dashboard },
