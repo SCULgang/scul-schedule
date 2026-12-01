@@ -1,5 +1,5 @@
-// Tests signing in with scul.org: goes to scul.org/graphql/sso, which sends the pilot back here
-// with a signed assertion, then shows the name in it.
+// Tests signing in with scul.org: goes to scul.org/graphql/sso, which sends the pilot back to
+// /auth/callback (a copy of this page) with a signed assertion, then shows the name in it.
 //
 // This only reads the assertion. It doesn't check the signature, so the name isn't proof of who
 // someone is. That's fine for showing it, but nothing may rely on it: the scheduler's API checks
@@ -25,7 +25,7 @@ const params = new URLSearchParams(location.search);
 const assertion = params.get("assertion");
 if (assertion) {
   // Take it out of the address and the browser's history.
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", "/");
   const expected = sessionStorage.getItem(STATE);
   sessionStorage.removeItem(STATE);
   try {
