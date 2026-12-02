@@ -218,6 +218,7 @@ label.check {
   margin: 0;
 }
 label.check small {
+  display: block;
   font-size: 0.7rem;
 }
 label.inline {

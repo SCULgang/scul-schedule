@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { abbreviations } from "../src/components/AvailabilityPicker";
+import { byLastFlown } from "../src/components/PilotPicker";
 import { type Answer, type Availability, type Schedule, THREE_PARTS, WHOLE_DAY } from "../src/lib/api";
 import { bestTimes, offeredOnly, previousAnswers } from "../src/lib/best";
 import { googleCalendarLink, toIcs } from "../src/lib/calendar";
@@ -156,4 +157,14 @@ it("counts a picked time as past once it has ended in SCUL's time zone", () => {
   expect(hasPassed(allDay, new Date("2026-12-06T04:59:00Z"))).toBe(false);
   expect(hasPassed(allDay, new Date("2026-12-06T05:00:00Z"))).toBe(true);
   expect(hasPassed(base, new Date("2030-01-01T00:00:00Z"))).toBe(false);
+});
+
+it("lists pilots by when they last flew, newest first, then those who never have", () => {
+  const pilots = [
+    { id: 1, name: "Never", lastMissionDate: null },
+    { id: 2, name: "Old", lastMissionDate: "2025-03-01" },
+    { id: 3, name: "Bee", lastMissionDate: "2026-11-21" },
+    { id: 4, name: "Ann", lastMissionDate: "2026-11-21" },
+  ];
+  expect(pilots.sort(byLastFlown).map((p) => p.name)).toEqual(["Ann", "Bee", "Old", "Never"]);
 });

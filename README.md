@@ -20,7 +20,8 @@ has your name, Logout, and links to scul.org, your profile there, Mission Contro
 - **Creators**, anyone in the Administrator, Operator or Pilot group (not Cadets), create
   schedules and choose:
   - who can fill it out: **any pilot** (the default), or only the pilots they pick, one by one or
-    a whole scul.org group at a time. Pilots who aren't picked don't see it.
+    a whole scul.org group at a time, listed by when they last flew. Pilots who aren't picked
+    don't see it.
   - the times offered each day: **the whole day** (the default), morning/day/night, or their own
     list of up to 8, each with optional hours.
   - days to leave out, or days that offer only some of the times.
