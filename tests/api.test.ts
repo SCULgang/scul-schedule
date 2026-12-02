@@ -33,7 +33,12 @@ const ROSTER = [
   pilot(ANN, "Änn 🚲"),
   pilot(BOB, "Bob", "Operator"),
   pilot(UNINVITED, "Zed", "Cadet"),
+  // Groups that can't use the scheduler.
+  pilot(5, "Pub", "Public"),
+  pilot(6, "Xavier", "Xray"),
+  { ...pilot(7, "Nobody"), group: null },
 ];
+const MEMBERS = 4;
 
 interface Claims {
   sub?: string;
@@ -226,6 +231,29 @@ describe.each(databases)("API on %s", (_name, open) => {
       expect((await api.call(outsider, "dashboard", {})).me.name).toBe("Zed");
     });
 
+    it("only lets in scul.org's Administrator, Operator, Pilot and Cadet groups", async () => {
+      for (const sub of ["5", "6", "7"]) {
+        const res = await api.post({ op: "signIn", assertion: await assertion({ sub }) });
+        expect([res.status, (await res.json()).error], sub).toEqual([
+          403,
+          "The scheduler is for SCUL's Administrator, Operator, Pilot, Cadet groups.",
+        ]);
+      }
+      const names = (await api.call(admin, "dashboard", {})).roster?.map((p) => p.name);
+      expect(names).toEqual(["Änn 🚲", "Bob", "Boss", "Zed"]);
+
+      // Moving to Public ends access at the next sign-in by anyone.
+      const token = await api.signIn(UNINVITED);
+      const roster = vi
+        .spyOn(api.options, "roster")
+        .mockResolvedValue(ROSTER.map((p) => (p.id === UNINVITED ? { ...p, group: "Public" } : p)));
+      await api.signIn(BOB);
+      await expect(api.call(token, "dashboard", {})).rejects.toThrow("401");
+      roster.mockRestore();
+      await api.signIn(BOB);
+      expect((await api.call(token, "dashboard", {})).me.name).toBe("Zed");
+    });
+
     it("needs a live session, and signing out ends it", async () => {
       expect((await api.post({ op: "dashboard" })).status).toBe(401);
       await expect(api.call("0".repeat(64), "dashboard", {})).rejects.toThrow("401");
@@ -267,7 +295,7 @@ describe.each(databases)("API on %s", (_name, open) => {
   it("lets the Pilot, Operator and Administrator groups create schedules, but not Cadets", async () => {
     for (const token of [admin, ann, bob]) {
       expect((await api.call(token, "create", { ...NEW, pilots: [ANN] })).id).toMatch(/^[\da-f-]{36}$/);
-      expect((await api.call(token, "dashboard", {})).roster).toHaveLength(ROSTER.length);
+      expect((await api.call(token, "dashboard", {})).roster).toHaveLength(MEMBERS);
     }
     expect((await api.post({ op: "create", ...NEW, pilots: [ANN] }, outsider)).status).toBe(403);
     expect((await api.call(outsider, "dashboard", {})).roster).toBeNull();

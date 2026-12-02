@@ -3,7 +3,7 @@ import { ScheduleCard } from "./components/ScheduleCard";
 import { ScheduleForm } from "./components/ScheduleForm";
 import { Notice } from "./components/ui";
 import { API_URL, type Dashboard, type Operations, RequestError, request } from "./lib/api";
-import { clearToken, finishSignIn, loadToken, logOutOfScul, startSignIn, whoami } from "./lib/auth";
+import { clearToken, finishSignIn, loadToken, logOutOfScul, SCUL, startSignIn, whoami } from "./lib/auth";
 
 /** Runs an operation, then reloads the dashboard. */
 export type Call = <Op extends keyof Operations>(
@@ -83,7 +83,12 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
   return (
     <>
       <header>
-        <h1>SCUL Schedule</h1>
+        <div className="brand">
+          <a href={SCUL}>
+            <img src="/scul-logo.svg" alt="SCUL home" width={180} height={61} />
+          </a>
+          <h1>Schedule</h1>
+        </div>
         {dashboard && (
           <p>
             {dashboard.me.name}
@@ -93,6 +98,27 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
             </button>
           </p>
         )}
+        <nav aria-label="SCUL">
+          <ul>
+            <li>
+              <a href={SCUL}>SCUL.org</a>
+            </li>
+            {dashboard && (
+              <li>
+                <a href={`${SCUL}/pilots/${dashboard.me.id}`}>My profile</a>
+              </li>
+            )}
+            <li>
+              <a href={`${SCUL}/missioncontrol`}>Mission Control</a>
+            </li>
+            <li>
+              <a href={`${SCUL}/bbs/`}>BBS</a>
+            </li>
+            <li>
+              <a href={`${SCUL}/HAL/`}>HAL</a>
+            </li>
+          </ul>
+        </nav>
       </header>
       <main>
         {error && <Notice error>{error}</Notice>}

@@ -16,6 +16,7 @@ import {
   MAX_SLOTS,
   MAX_TITLE,
   MAX_WINDOW_DAYS,
+  MEMBER_GROUPS,
   type Operations,
   type Schedule,
   type ScheduleSettings,
@@ -257,10 +258,15 @@ export async function consumeAssertion(db: Db, assertion: Assertion, now = new D
 }
 
 /** Starts a session for the pilot in an assertion that consumeAssertion has just accepted. */
-export async function signIn(db: Db, pilotId: number, roster: RosterPilot[], now = new Date()) {
+export async function signIn(db: Db, pilotId: number, scul: RosterPilot[], now = new Date()) {
   await db.deleteFrom("scheduler_session").where("expires_at", "<", now.toISOString()).execute();
+  // Other groups, like Public and Xray, are left off the scheduler's roster altogether: they
+  // can't sign in or be invited, and anyone moved into one loses access at the next refresh.
+  const roster = scul.filter((p) => (MEMBER_GROUPS as readonly (string | null)[]).includes(p.group));
   // Checked before the refresh, so an empty roster can't take everyone off it.
-  if (!roster.some((p) => p.id === pilotId)) throw new ApiError(403, "You aren't on the SCUL roster.");
+  if (!roster.some((p) => p.id === pilotId)) {
+    throw new ApiError(403, `The scheduler is for SCUL's ${MEMBER_GROUPS.join(", ")} groups.`);
+  }
   try {
     await refreshPilots(db, roster);
   } catch (e) {

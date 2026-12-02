@@ -36,7 +36,9 @@ export type Availability = Record<string, Record<string, Answer>>;
  */
 export type DayOverrides = Record<string, string[]>;
 
-/** scul.org groups whose members can create schedules. Administrators can also manage any. */
+/** scul.org groups that can use the scheduler. Other groups, like Public and Xray, can't sign in. */
+export const MEMBER_GROUPS = ["Administrator", "Operator", "Pilot", "Cadet"] as const;
+/** Of those, the groups that can create schedules. Cadets can only fill them out. */
 export const CREATOR_GROUPS = ["Administrator", "Operator", "Pilot"] as const;
 
 export const MAX_WINDOW_DAYS = 93;
@@ -51,7 +53,7 @@ export interface ScheduleSettings {
   note: string;
   start: string;
   end: string;
-  /** "all": anyone on the roster can fill it out. "selected": only `pilots`. */
+  /** "all": anyone in MEMBER_GROUPS can fill it out. "selected": only `pilots`. */
   audience: "all" | "selected";
   /** Ignored when the audience is "all". */
   pilots: number[];

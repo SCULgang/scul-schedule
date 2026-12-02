@@ -16,7 +16,8 @@ create table if not exists scheduler_pilot (
   name              varchar(255) not null,
   is_admin          smallint     not null,
   last_mission_date varchar(10),
-  -- 0 once scul.org no longer lists the pilot: they can't sign in or be newly invited.
+  -- 0 once scul.org no longer lists the pilot, or they leave the groups that can use the
+  -- scheduler: they can't sign in or be newly invited.
   on_roster         smallint     not null,
   -- Their scul.org group (Administrator, Operator, Pilot, Cadet, ...), which decides whether
   -- they can create schedules.

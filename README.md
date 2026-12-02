@@ -2,12 +2,16 @@
 
 Finds a time for SCUL events, at [schedule.scul.org](https://schedule.scul.org).
 
-- **Pilots** sign in with scul.org, see the open schedules they can fill out, and mark each time
+Only scul.org's **Administrator**, **Operator**, **Pilot** and **Cadet** groups can use it; other
+groups, like Public and Xray, can't sign in. The header links back to scul.org, your profile there,
+Mission Control, the BBS and HAL.
+
+- **Pilots** (any of those groups, Cadets included) sign in with scul.org, see the open schedules they can fill out, and mark each time
   the schedule offers yes, maybe or no. They can clear a week or everything (after a
   confirmation) before saving. Schedules start collapsed, with a badge saying whether they still
   need answers, have been answered, or changed since you last saved.
-- **Creators**, anyone in scul.org's **Administrator**, **Operator** or **Pilot** group (not
-  Cadets), create schedules and choose:
+- **Creators**, anyone in the Administrator, Operator or Pilot group (not Cadets), create
+  schedules and choose:
   - who can fill it out: **any pilot** (the default), or only the pilots they pick, one by one or
     a whole scul.org group at a time. Pilots who aren't picked don't see it.
   - the times offered each day: **the whole day** (the default), morning/day/night, or their own
