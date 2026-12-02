@@ -1,18 +1,8 @@
 import { useState } from "react";
-import { CREATOR_GROUPS, type Dashboard } from "../lib/api";
+import type { Dashboard } from "../lib/api";
 import { addDays, today } from "../lib/dates";
 
-type Pilot = { id: number; name: string; group?: string | null; lastMissionDate?: string | null };
-
-/** scul.org's groups on the roster: the ones that can create schedules first, then the rest. */
-function groupsIn(roster: Pilot[]) {
-  const names = [...new Set(roster.map((p) => p.group).filter((g): g is string => !!g))];
-  const rank = (g: string) => {
-    const i = (CREATOR_GROUPS as readonly string[]).indexOf(g);
-    return i < 0 ? CREATOR_GROUPS.length : i;
-  };
-  return names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-}
+type Pilot = { id: number; name: string; lastMissionDate?: string | null };
 
 /** Most recently flown first, then those who never have; ties by name. */
 export const byLastFlown = (a: Pilot, b: Pilot) =>
@@ -20,8 +10,8 @@ export const byLastFlown = (a: Pilot, b: Pilot) =>
 const byName = (a: Pilot, b: Pilot) => a.name.localeCompare(b.name) || a.id - b.id;
 
 /**
- * Picks pilots, one by one or a scul.org group at a time, listed by when they last flew. Shows
- * those who flew in the last two years, until you search or show everyone.
+ * Picks pilots, listed by when they last flew. Shows those who flew in the last two years, until
+ * you search or show everyone.
  */
 export function PilotPicker({
   roster,
@@ -75,14 +65,6 @@ export function PilotPicker({
         <button type="button" className="link" onClick={() => add(shown.map((p) => p.id))}>
           Pick all {shown.length} shown
         </button>
-        {groupsIn(roster).map((group) => {
-          const members = roster.filter((p) => p.group === group);
-          return (
-            <button key={group} type="button" className="link" onClick={() => add(members.map((p) => p.id))}>
-              Add every {group} ({members.length})
-            </button>
-          );
-        })}
         <button type="button" className="link" onClick={() => onChange([])}>
           Clear
         </button>
