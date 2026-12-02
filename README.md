@@ -40,7 +40,7 @@ pilots and admins on scul.org reach the scheduler the next time anyone signs in 
 ### Logging out
 
 Logging out ends the session here, then sends the pilot to
-`scul.org/logout?returnTo=https://schedule.scul.org/`. That logs them out of scul.org on every
+`scul.org/graphql/logout?app=schedule`. That logs them out of scul.org on every
 device and sends them back. Scheduler sessions on their other devices end the next time the site
 loads there, when it checks `whoami`.
 
@@ -64,16 +64,17 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
 
 ## Setup
 
-1. **scul.org:** `/graphql/whoami`, `/graphql/sso` and `/logout` need to be live, with a signing
-   key. The `schedule` app needs no registration. If another app already uses a signing key, keep
-   it. You only need its public half here:
+1. **scul.org:** `/graphql/whoami`, `/graphql/sso` and `/graphql/logout` need to be live, with
+   `SSO_PRIVATE_KEY` set. The `schedule` app needs no registration. scul.org makes its own key
+   pair and keeps the private half. You only need the public half here, as `sso.pub`:
 
    ```bash
-   openssl pkey -in sso.key -pubout -out sso.pub
+   openssl pkey -in sso.key -pubout -out sso.pub   # on scul.org's server
    ```
 
    Never put the private key in this repository or Supabase.
-2. **Database:** create a Supabase project, then run **all** of
+2. **Database:** use a Supabase project. It can be shared with other apps: every name here
+   starts with `scheduler_`, and the function is called `api`. Run **all** of
    `supabase/functions/_shared/scheduler/schema.sql` in its SQL editor. The last part closes the
    tables to the public, so don't skip it.
 3. **API:** with the [Supabase CLI](https://supabase.com/docs/guides/cli):

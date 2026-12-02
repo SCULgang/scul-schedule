@@ -5,7 +5,7 @@
 //   3. the API checks that and swaps it for a session token
 // /graphql/whoami says who is logged in to scul.org in this browser. It isn't proof of anything,
 // so it's only used to drop a session that no longer matches. It never grants access.
-// Logging out ends this session, then goes to scul.org/logout, which ends scul.org's on every
+// Logging out ends this session, then goes to scul.org/graphql/logout, which ends scul.org's on every
 // device and sends the pilot back here.
 import { request } from "./api";
 
@@ -52,9 +52,8 @@ export async function finishSignIn(assertion: string) {
 
 /** Logs out of scul.org too. End the session here first. */
 export function logOutOfScul() {
-  // Never a development address: scul.org only comes back to https://<app>.scul.org.
-  const returnTo = "https://schedule.scul.org/";
-  location.assign(`${SCUL}/logout?${new URLSearchParams({ returnTo })}`);
+  // scul.org always comes back to https://schedule.scul.org/, never a development address.
+  location.assign(`${SCUL}/graphql/logout?${new URLSearchParams({ app: "schedule" })}`);
 }
 
 /** scul.org's logged-in pilot, null when logged out, or undefined when scul.org can't say. */
