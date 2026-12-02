@@ -7,27 +7,38 @@ const SYMBOL: Record<Answer, string> = { yes: "✓", maybe: "?", no: "✗" };
 const MEANING: Record<Answer, string> = { yes: "can make it", maybe: "maybe", no: "can't make it" };
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+/** Whether any two short labels look the same. */
+const clash = (short: string[]) => new Set(short.map((s) => s.toLowerCase())).size < short.length;
+
 /**
- * The shortest start of each label, up to 3 letters, that tells it apart from the others, for
- * small buttons. Numbers when 3 letters aren't enough.
+ * Short labels for small buttons: the shortest start of each name, up to 3 letters, that tells it
+ * apart from the others ("Mo", "Mi", "N"). Names those can't tell apart use their initials
+ * ("Morning ride" → "MR"), and if even that fails, every time is numbered.
  */
 export function abbreviations(slots: TimeSlot[]): Record<string, string> {
   if (slots.length === 1) return { [slots[0].id]: "" };
-  const short: Record<string, string> = {};
-  for (const slot of slots) {
-    const label = slot.label;
+  const prefix = (label: string) => {
     let length = 1;
     while (
       length < Math.min(label.length, 3) &&
-      slots.some((o) => o !== slot && o.label.slice(0, length).toLowerCase() === label.slice(0, length).toLowerCase())
+      slots.some((o) => o.label !== label && o.label.slice(0, length).toLowerCase() === label.slice(0, length).toLowerCase())
     ) {
       length++;
     }
-    short[slot.id] = label.slice(0, length);
-  }
-  const values = Object.values(short).map((s) => s.toLowerCase());
-  if (new Set(values).size < values.length) return Object.fromEntries(slots.map((s, i) => [s.id, String(i + 1)]));
-  return short;
+    return label.slice(0, length);
+  };
+  const initials = (label: string) =>
+    label
+      .split(/[\s-]+/)
+      .filter(Boolean)
+      .map((word) => word[0].toUpperCase())
+      .join("")
+      .slice(0, 3);
+  const short = slots.map((s) => prefix(s.label));
+  const tied = short.map((v, i) => short.some((o, j) => i !== j && o.toLowerCase() === v.toLowerCase()));
+  const better = short.map((v, i) => (tied[i] ? initials(slots[i].label) : v));
+  const final = clash(better) ? slots.map((_, i) => String(i + 1)) : better;
+  return Object.fromEntries(slots.map((s, i) => [s.id, final[i]]));
 }
 
 /** The answers left after removing some days. */

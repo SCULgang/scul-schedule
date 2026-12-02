@@ -103,8 +103,11 @@ it("drops answers to times that aren't offered", () => {
 it("tells time slots apart on small buttons", () => {
   expect(abbreviations(WHOLE_DAY)).toEqual({ all: "" });
   expect(abbreviations(THREE_PARTS)).toEqual({ morning: "M", day: "D", night: "N" });
-  const similar = ["Morning", "Midday", "Mid-evening"].map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
-  expect(abbreviations(similar)).toEqual({ t0: "1", t1: "2", t2: "3" });
+  const slots = (...labels: string[]) => labels.map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
+  // Initials when 3 letters can't tell them apart, numbers when initials can't either.
+  expect(abbreviations(slots("Morning ride", "Morning meeting", "Night"))).toEqual({ t0: "MR", t1: "MM", t2: "N" });
+  expect(abbreviations(slots("Midday", "Mid-evening"))).toEqual({ t0: "M", t1: "ME" });
+  expect(abbreviations(slots("Morning run", "Morning ride"))).toEqual({ t0: "1", t1: "2" });
   const distinct = ["Morning", "Midday", "Night"].map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
   expect(abbreviations(distinct)).toEqual({ t0: "Mo", t1: "Mi", t2: "N" });
 });
