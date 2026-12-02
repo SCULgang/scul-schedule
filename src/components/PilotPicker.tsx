@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CREATOR_GROUPS, type Dashboard } from "../lib/api";
-import { addDays, formatDay, today } from "../lib/dates";
+import { addDays, today } from "../lib/dates";
 
 type Pilot = { id: number; name: string; group?: string | null; lastMissionDate?: string | null };
 
@@ -95,11 +95,7 @@ export function PilotPicker({
             <span>
               {p.name}
               <small className="muted">
-                {gone.includes(p)
-                  ? "no longer on the roster"
-                  : [p.group, p.lastMissionDate ? `flew ${formatDay(p.lastMissionDate)}` : "never flown"]
-                      .filter(Boolean)
-                      .join(" · ")}
+                {gone.includes(p) ? "no longer on the roster" : p.group}
               </small>
             </span>
           </label>
