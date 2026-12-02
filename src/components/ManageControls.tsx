@@ -96,7 +96,7 @@ export function ManageControls({
         ) : (
           <div>
             <button type="button" onClick={() => setEditing(true)}>
-              Edit schedule
+              Edit scheduler
             </button>
           </div>
         ))}
@@ -121,7 +121,7 @@ export function ManageControls({
             }
           }}
         >
-          Cancel schedule
+          Cancel scheduler
         </button>
       </div>
       {error && <Notice error>{error}</Notice>}

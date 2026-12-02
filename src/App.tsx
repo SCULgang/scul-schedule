@@ -87,7 +87,7 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
         <a href={SCUL}>
           <img src="/scul-logo.svg" alt="SCUL home" width={180} height={61} />
         </a>
-        <h1>Schedule</h1>
+        <h1>Scheduler</h1>
       </header>
       <div className="layout">
         <aside className="side">
@@ -151,7 +151,7 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
   const [pilot, setPilot] = useState("1");
   return (
     <section>
-      <p>Sign in to see the schedules you're invited to and say when you're free.</p>
+      <p>Sign in to see the schedulers you're invited to and say when you're free.</p>
       <button type="button" className="primary" onClick={startSignIn}>
         Sign in with scul.org
       </button>

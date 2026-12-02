@@ -71,6 +71,9 @@ const SESSION_HOURS = 12;
 const FINISHED_SHOWN = 50;
 const DAY_MS = 86_400_000;
 
+/** "A, B and C" */
+const listed = (names: readonly string[]) => `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
 const isAdmin = (pilot: PilotRow) => pilot.is_admin === 1;
 const canCreate = (pilot: PilotRow) =>
   isAdmin(pilot) || (CREATOR_GROUPS as readonly (string | null)[]).includes(pilot.group_name);
@@ -100,7 +103,7 @@ function parseDay(value: unknown): string {
 }
 
 function parseId(value: unknown): string {
-  if (typeof value !== "string" || !/^[\da-f-]{36}$/.test(value)) throw bad("That isn't a schedule.");
+  if (typeof value !== "string" || !/^[\da-f-]{36}$/.test(value)) throw bad("That isn't a scheduler.");
   return value;
 }
 
@@ -160,13 +163,13 @@ function parseDays(value: unknown, start: string, end: string, slots: TimeSlot[]
 
 function parseSettings(args: Record<string, unknown>): ScheduleSettings {
   const title = parseText(args.title, MAX_TITLE, "title");
-  if (!title) throw bad("Give the schedule a title.");
+  if (!title) throw bad("Give the scheduler a title.");
   const note = parseText(args.note, MAX_NOTE, "note");
   const start = parseDay(args.start);
   const end = parseDay(args.end);
   const length = (Date.parse(end) - Date.parse(start)) / DAY_MS + 1;
   if (length < 1) throw bad("The last day is before the first.");
-  if (length > MAX_WINDOW_DAYS) throw bad(`A schedule can cover at most ${MAX_WINDOW_DAYS} days.`);
+  if (length > MAX_WINDOW_DAYS) throw bad(`A scheduler can cover at most ${MAX_WINDOW_DAYS} days.`);
   if (args.audience !== "all" && args.audience !== "selected") throw bad("Choose who can fill it out.");
   const pilots = args.audience === "selected" ? parsePilots(args.pilots) : [];
   const slots = parseSlots(args.slots);
@@ -184,12 +187,12 @@ function parseAvailability(value: unknown, schedule: ScheduleRow): AnswerCell[] 
   const cells: AnswerCell[] = [];
   for (const [key, slots] of Object.entries(value)) {
     const day = parseDay(key);
-    if (day < schedule.window_start || day > schedule.window_end) throw bad(`${day} is outside this schedule.`);
+    if (day < schedule.window_start || day > schedule.window_end) throw bad(`${day} is outside this scheduler.`);
     if (!isObject(slots)) throw bad("Those answers aren't valid.");
     const offered = slotsOn(settings, day).map((s) => s.id);
     for (const [slot, answer] of Object.entries(slots)) {
       if (!ANSWERS.includes(answer as Answer)) throw bad("Those answers aren't valid.");
-      if (!offered.includes(slot)) throw bad(`${day} doesn't offer that time. Reload to see the schedule's changes.`);
+      if (!offered.includes(slot)) throw bad(`${day} doesn't offer that time. Reload to see the scheduler's changes.`);
       cells.push({ day, slot, answer: answer as Answer });
     }
   }
@@ -265,7 +268,7 @@ export async function signIn(db: Db, pilotId: number, scul: RosterPilot[], now =
   const roster = scul.filter((p) => (MEMBER_GROUPS as readonly (string | null)[]).includes(p.group));
   // Checked before the refresh, so an empty roster can't take everyone off it.
   if (!roster.some((p) => p.id === pilotId)) {
-    throw new ApiError(403, `The scheduler is for SCUL's ${MEMBER_GROUPS.join(", ")} groups.`);
+    throw new ApiError(403, `The scheduler is for SCUL's ${listed(MEMBER_GROUPS)} groups.`);
   }
   try {
     await refreshPilots(db, roster);
@@ -450,10 +453,10 @@ async function lockSchedule(trx: Trx, me: PilotRow, id: string, ...statuses: Sch
     .where("id", "=", id)
     .forUpdate()
     .executeTakeFirst();
-  if (!schedule) throw new ApiError(404, "That schedule doesn't exist.");
-  if (!canManage(me, schedule)) throw new ApiError(403, "Only the schedule's creator or an admin can do that.");
+  if (!schedule) throw new ApiError(404, "That scheduler doesn't exist.");
+  if (!canManage(me, schedule)) throw new ApiError(403, "Only the scheduler's creator or an admin can do that.");
   if (!statuses.includes(schedule.status)) {
-    throw new ApiError(409, `That can't be done: this schedule is ${schedule.status}.`);
+    throw new ApiError(409, `That can't be done: this scheduler is ${schedule.status}.`);
   }
   return schedule;
 }
@@ -495,8 +498,8 @@ async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
         .where("schedule_id", "=", id)
         .where("pilot_id", "=", me.id)
         .executeTakeFirst());
-    if (!schedule || !invited) throw new ApiError(403, "You aren't invited to that schedule.");
-    if (schedule.status !== "open") throw new ApiError(409, "This schedule is closed, so answers can't change.");
+    if (!schedule || !invited) throw new ApiError(403, "You aren't invited to that scheduler.");
+    if (schedule.status !== "open") throw new ApiError(409, "This scheduler is closed, so answers can't change.");
 
     const cells = parseAvailability(args.availability, schedule);
     const mine = { schedule_id: id, pilot_id: me.id };
@@ -529,7 +532,7 @@ const settingsColumns = (s: ScheduleSettings) => ({
 
 async function create(db: Db, me: PilotRow, args: Record<string, unknown>) {
   if (!canCreate(me)) {
-    throw new ApiError(403, `Only scul.org's ${CREATOR_GROUPS.join(", ")} groups can create schedules.`);
+    throw new ApiError(403, `Only scul.org's ${listed(CREATOR_GROUPS)} groups can create schedulers.`);
   }
   const settings = parseSettings(args);
   const id = crypto.randomUUID();
@@ -602,10 +605,10 @@ const changeStatus = (
   db.transaction().execute(async (trx) => {
     const schedule = await lockSchedule(trx, me, id, ...from);
     if (chosen && (chosen.day < schedule.window_start || chosen.day > schedule.window_end)) {
-      throw bad(`${chosen.day} is outside this schedule.`);
+      throw bad(`${chosen.day} is outside this scheduler.`);
     }
     if (chosen && !stored(schedule).slots.some((s) => s.id === chosen.slot)) {
-      throw bad("This schedule doesn't offer that time.");
+      throw bad("This scheduler doesn't offer that time.");
     }
     await trx
       .updateTable("scheduler_schedule")
@@ -650,7 +653,7 @@ const operations: Record<
       if (args.status === "cancelled") {
         return changeStatus(db, me, parseId(args.id), ["open", "scheduled"], "cancelled");
       }
-      throw bad("A schedule can only be finished as done or cancelled.");
+      throw bad("A scheduler can only be finished as done or cancelled.");
     },
   },
 };

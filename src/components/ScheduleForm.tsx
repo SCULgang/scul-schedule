@@ -304,9 +304,6 @@ function DayEditor({
         {slots.length > 1 && " Press a time on a day to offer or remove just that time."}
       </p>
       <div className="row">
-        <button type="button" className="link" onClick={() => onChange({})}>
-          Offer every day
-        </button>
         <button type="button" className="link" onClick={() => leaveOut((d) => d === 0 || d === 6)}>
           Leave out weekends
         </button>

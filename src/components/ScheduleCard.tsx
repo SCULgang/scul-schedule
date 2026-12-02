@@ -98,7 +98,7 @@ export function ScheduleCard({
         <MyAvailability schedule={schedule} all={dashboard.schedules} call={call} onUnsaved={setUnsaved} />
       )}
       {!schedule.invited && schedule.canManage && (
-        <p className="muted">You manage this schedule but aren't one of the pilots filling it out.</p>
+        <p className="muted">You manage this scheduler but aren't one of the pilots filling it out.</p>
       )}
       {schedule.canManage && active && <ManageControls schedule={schedule} roster={dashboard.roster} call={call} />}
     </details>
@@ -141,9 +141,13 @@ function MyAvailability({
       <h4>When can you make it?</h4>
       {schedule.changedSinceSaved && schedule.editedAt && (
         <Notice>
-          This schedule was changed on {when(schedule.editedAt)}
-          {schedule.savedAt ? `, after you last saved on ${when(schedule.savedAt)}` : ", after you answered"}. Check
-          your answers, then save again.
+          This scheduler was changed on {when(schedule.editedAt)}
+          {!schedule.savedAt
+            ? ", after you answered"
+            : when(schedule.savedAt) === when(schedule.editedAt)
+              ? ", just after you last saved"
+              : `, after you last saved on ${when(schedule.savedAt)}`}
+          . Check your answers, then save again.
         </Notice>
       )}
       {prefill && (
