@@ -38,8 +38,7 @@ export function PilotPicker({
   const [search, setSearch] = useState("");
   const [everyone, setEveryone] = useState(false);
   const [sort, setSort] = useState<"flown" | "name">("flown");
-  const gone = invited.filter((p) => !roster.some((r) => r.id === p.id));
-  const all: Pilot[] = [...roster, ...gone];
+  const all: Pilot[] = [...roster, ...invited.filter((p) => !roster.some((r) => r.id === p.id))];
   const recent = addDays(today(), -730);
   const query = search.trim().toLowerCase();
   const shown = all
@@ -92,12 +91,7 @@ export function PilotPicker({
         {shown.map((p) => (
           <label key={p.id} className="check">
             <input type="checkbox" checked={value.includes(p.id)} onChange={() => toggle(p.id)} />
-            <span>
-              {p.name}
-              <small className="muted">
-                {gone.includes(p) ? "no longer on the roster" : p.group}
-              </small>
-            </span>
+            {p.name}
           </label>
         ))}
         {!shown.length && <p className="muted">No pilots found.</p>}
