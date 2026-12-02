@@ -34,6 +34,9 @@ function tidy(days: DayOverrides, slots: TimeSlot[], start: string, end: string)
   const kept: DayOverrides = {};
   for (const [day, offered] of Object.entries(days)) {
     const still = ids.filter((id) => offered.includes(id));
+    // A day that offered some times, none of which are left, goes back to offering every time.
+    // Only a day that was left out on purpose stays left out.
+    if (offered.length && !still.length) continue;
     if (day >= start && day <= end && still.length < ids.length) kept[day] = still;
   }
   return kept;
@@ -163,7 +166,7 @@ export function ScheduleForm({
             />
             <p className="muted">
               Pilots you don't pick won't see it. Removing a pilot stops counting their answers; adding them back
-              restores them.
+              restores their answers to times still offered.
             </p>
           </>
         )}

@@ -7,7 +7,10 @@ const SYMBOL: Record<Answer, string> = { yes: "✓", maybe: "?", no: "✗" };
 const MEANING: Record<Answer, string> = { yes: "can make it", maybe: "maybe", no: "can't make it" };
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** The shortest start of each label that tells it apart from the others, for small buttons. */
+/**
+ * The shortest start of each label, up to 3 letters, that tells it apart from the others, for
+ * small buttons. Numbers when 3 letters aren't enough.
+ */
 export function abbreviations(slots: TimeSlot[]): Record<string, string> {
   if (slots.length === 1) return { [slots[0].id]: "" };
   const short: Record<string, string> = {};
@@ -22,6 +25,8 @@ export function abbreviations(slots: TimeSlot[]): Record<string, string> {
     }
     short[slot.id] = label.slice(0, length);
   }
+  const values = Object.values(short).map((s) => s.toLowerCase());
+  if (new Set(values).size < values.length) return Object.fromEntries(slots.map((s, i) => [s.id, String(i + 1)]));
   return short;
 }
 
@@ -48,7 +53,9 @@ export function AvailabilityPicker({
   const [announcement, setAnnouncement] = useState("");
   const days = daysBetween(schedule.start, schedule.end);
   const weeks = [...new Set(days.map(weekOf))];
-  const [week, setWeek] = useState(weeks[0]);
+  const [weekChoice, setWeek] = useState(weeks[0]);
+  // An edit can move the dates out from under the chosen week.
+  const week = weeks.includes(weekChoice) ? weekChoice : weeks[0];
   const now = today();
   const short = abbreviations(schedule.slots);
 

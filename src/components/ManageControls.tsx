@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Call } from "../App";
-import type { Dashboard, Schedule } from "../lib/api";
+import { type Dashboard, type Schedule, slotsOn } from "../lib/api";
 import { bestTimes, type Candidate, tally } from "../lib/best";
 import { findSlot, formatDay, slotName } from "../lib/dates";
 import { ScheduleForm } from "./ScheduleForm";
@@ -18,10 +18,13 @@ export function ManageControls({
 }) {
   const { id, chosen } = schedule;
   const responses = schedule.responses ?? [];
-  const [day, setDay] = useState(schedule.start);
+  const [dayChoice, setDay] = useState(schedule.start);
+  // An edit can move the dates, or change what a day offers.
+  const day = dayChoice >= schedule.start && dayChoice <= schedule.end ? dayChoice : schedule.start;
+  const offered = slotsOn(schedule, day);
   const [slotChoice, setSlot] = useState("");
   // An edit can remove the chosen time.
-  const slot = schedule.slots.some((s) => s.id === slotChoice) ? slotChoice : schedule.slots[schedule.slots.length - 1].id;
+  const slot = offered.some((s) => s.id === slotChoice) ? slotChoice : offered[offered.length - 1]?.id;
   const [editing, setEditing] = useState(false);
   const { busy, error, run } = useAction();
 
@@ -56,7 +59,7 @@ export function ManageControls({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void pick({ day, slot });
+            if (slot) void pick({ day, slot });
           }}
         >
           <div className="row">
@@ -74,18 +77,22 @@ export function ManageControls({
             <label>
               Time
               <select value={slot} onChange={(e) => setSlot(e.target.value)}>
-                {schedule.slots.map((s) => (
+                {offered.map((s) => (
                   <option key={s.id} value={s.id}>
                     {slotName(s)}
                   </option>
                 ))}
               </select>
             </label>
-            <button type="submit" disabled={busy}>
+            <button type="submit" disabled={busy || !slot}>
               Pick this date
             </button>
           </div>
-          {day && <Who schedule={schedule} candidate={tally(responses, day, slot)} total={responses.length} />}
+          {slot ? (
+            <Who schedule={schedule} candidate={tally(responses, day, slot)} total={responses.length} />
+          ) : (
+            <p className="muted">This scheduler leaves that day out.</p>
+          )}
         </form>
       </details>
 

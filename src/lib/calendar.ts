@@ -12,7 +12,7 @@ function times(schedule: Schedule) {
   return { allDay: true, start: day, end: addDays(chosen.day, 1).replaceAll("-", "") };
 }
 
-const escape = (text: string) => text.replace(/[\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
+const escape = (text: string) => text.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
 
 /** Lines can be at most 75 bytes; longer ones continue on the next line after a space. */
 function fold(line: string) {

@@ -64,7 +64,7 @@ export function ScheduleCard({
       <p className="muted">
         Created by {schedule.createdBy.id === dashboard.me.id ? "you" : schedule.createdBy.name}
         {schedule.editedAt && <>, last changed {when(schedule.editedAt)}</>}.{" "}
-        {schedule.audience === "all" ? "Any pilot can fill it out." : `${invitees?.length ?? 0} pilots can fill it out.`}
+        {schedule.audience === "all" ? "Any pilot can fill it out." : `${invitees?.length ?? 0} pilot${invitees?.length === 1 ? "" : "s"} can fill it out.`}
       </p>
       {schedule.note && <p className="note">{schedule.note}</p>}
 

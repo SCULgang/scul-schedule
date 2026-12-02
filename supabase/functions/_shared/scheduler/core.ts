@@ -128,7 +128,7 @@ function parseSlots(value: unknown): TimeSlot[] {
     throw bad(`Offer between 1 and ${MAX_SLOTS} times a day.`);
   }
   const slots = value.map((slot): TimeSlot => {
-    if (!isObject(slot) || typeof slot.id !== "string" || !/^[a-z\d]{1,10}$/i.test(slot.id)) {
+    if (!isObject(slot) || typeof slot.id !== "string" || !/^[a-z\d]{1,10}$/.test(slot.id)) {
       throw bad("Those times aren't valid.");
     }
     const label = parseText(slot.label, MAX_SLOT_LABEL, "time's name");
@@ -352,7 +352,7 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
     ? await db
         .selectFrom("scheduler_answer as a")
         .innerJoin("scheduler_pilot as p", "p.id", "a.pilot_id")
-        .select(["a.schedule_id", "a.pilot_id", "a.day", "a.slot", "a.answer", "p.name"])
+        .select(["a.schedule_id", "a.pilot_id", "a.day", "a.slot", "a.answer", "p.name", "p.on_roster"])
         .where("a.schedule_id", "in", ids)
         .execute()
     : [];
@@ -369,7 +369,10 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
   for (const { schedule_id, id, name } of invitees) push(invitedTo, schedule_id, { id, name });
   /** Everyone who answered each schedule, invited or not. */
   const answered = new Map<string, Map<number, { id: number; name: string; availability: Availability }>>();
+  const openToAll = new Set(rows.filter((s) => s.audience === "all").map((s) => s.id));
   for (const a of answers) {
+    // Pilots who have lost access only count where they're still invited.
+    if (!a.on_roster && openToAll.has(a.schedule_id)) continue;
     const pilots = answered.get(a.schedule_id) ?? new Map();
     answered.set(a.schedule_id, pilots);
     const theirs = pilots.get(a.pilot_id) ?? { id: a.pilot_id, name: a.name, availability: {} };
@@ -607,8 +610,8 @@ const changeStatus = (
     if (chosen && (chosen.day < schedule.window_start || chosen.day > schedule.window_end)) {
       throw bad(`${chosen.day} is outside this scheduler.`);
     }
-    if (chosen && !stored(schedule).slots.some((s) => s.id === chosen.slot)) {
-      throw bad("This scheduler doesn't offer that time.");
+    if (chosen && !slotsOn(stored(schedule), chosen.day).some((s) => s.id === chosen.slot)) {
+      throw bad("This scheduler doesn't offer that time on that day.");
     }
     await trx
       .updateTable("scheduler_schedule")

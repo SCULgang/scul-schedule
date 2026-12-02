@@ -104,7 +104,9 @@ it("tells time slots apart on small buttons", () => {
   expect(abbreviations(WHOLE_DAY)).toEqual({ all: "" });
   expect(abbreviations(THREE_PARTS)).toEqual({ morning: "M", day: "D", night: "N" });
   const similar = ["Morning", "Midday", "Mid-evening"].map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
-  expect(abbreviations(similar)).toEqual({ t0: "Mo", t1: "Mid", t2: "Mid" });
+  expect(abbreviations(similar)).toEqual({ t0: "1", t1: "2", t2: "3" });
+  const distinct = ["Morning", "Midday", "Night"].map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
+  expect(abbreviations(distinct)).toEqual({ t0: "Mo", t1: "Mi", t2: "N" });
 });
 
 describe("dates", () => {
@@ -134,6 +136,7 @@ it("exports the whole slot in SCUL's time zone", () => {
   expect(ics).toContain("DTSTART;TZID=America/New_York:20261205T170000\r\n");
   expect(ics).toContain("DTEND;TZID=America/New_York:20261205T220000\r\n");
   expect(ics).toContain("SUMMARY:Ride\\; then food\\, maybe\r\n");
+  expect(toIcs({ ...picked, title: "C:\\temp" })).toContain("SUMMARY:C:\\\\temp\r\n");
   for (const line of ics.split("\r\n")) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
   expect(new URL(googleCalendarLink(picked)).searchParams.get("dates")).toBe("20261205T170000/20261205T220000");
 });

@@ -366,6 +366,7 @@ describe.each(databases)("API on %s", (_name, open) => {
       { slots: [] },
       { slots: Array.from({ length: 9 }, (_, i) => ({ id: `t${i}`, label: `T${i}`, start: null, end: null })) },
       { slots: [{ id: "a b", label: "x", start: null, end: null }] },
+      { slots: [{ id: "A", label: "x", start: null, end: null }] },
       { slots: [{ id: "a", label: " ", start: null, end: null }] },
       { slots: [{ id: "a", label: "x", start: "09:00", end: null }] },
       { slots: [{ id: "a", label: "x", start: "09:00", end: "08:00" }] },
@@ -409,6 +410,16 @@ describe.each(databases)("API on %s", (_name, open) => {
     expect((await see(ann, id))?.others["2026-12-05"].morning).toEqual({ yes: 1, maybe: 1 });
     expect((await see(ann, id))?.responses).toHaveLength(2);
     expect((await see(bob, id))?.responses).toBeNull();
+
+    // Someone who loses access stops counting.
+    const roster = vi
+      .spyOn(api.options, "roster")
+      .mockResolvedValue(ROSTER.map((p) => (p.id === UNINVITED ? { ...p, group: "Xray" } : p)));
+    await api.signIn(ADMIN);
+    expect((await see(ann, id))?.respondents.map((p) => p.id)).toEqual([BOB]);
+    roster.mockRestore();
+    await api.signIn(ADMIN);
+    expect((await see(ann, id))?.respondents.map((p) => p.id)).toEqual([BOB, UNINVITED]);
   });
 
   it("shows creators their schedules even when they don't fill them out", async () => {
@@ -440,6 +451,9 @@ describe.each(databases)("API on %s", (_name, open) => {
     const fine: Availability = { "2026-12-26": { eve: "yes" }, "2026-12-27": { all: "no", eve: "maybe" } };
     await api.call(ann, "submit", { id, availability: fine });
     expect((await see(ann, id))?.mine).toEqual(fine);
+    // Not a day it leaves out, or a time that day doesn't offer.
+    await expect(api.call(admin, "pick", { id, day: "2026-12-25", slot: "all" })).rejects.toThrow("400");
+    await expect(api.call(admin, "pick", { id, day: "2026-12-26", slot: "all" })).rejects.toThrow("400");
     await api.call(admin, "pick", { id, day: "2026-12-26", slot: "eve" });
     expect((await see(ann, id))?.chosen).toEqual({ day: "2026-12-26", slot: "eve" });
   });
