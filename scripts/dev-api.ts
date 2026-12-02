@@ -10,8 +10,9 @@ import { postgres } from "../tests/databases.ts";
 const PORT = 8787;
 const SITE = "http://localhost:5173";
 
-const groups = ["Administrator", "Operator", "Pilot", "Pilot", "Cadet", "Cadet", "Pilot"];
-const roster: RosterPilot[] = ["Admin", "Comet", "Nova", "Quasar", "Pulsar", "Nebula", "Eclipse"].map((name, i) => ({
+const groups = ["Administrator", "Operator", "Pilot", "Pilot", "Cadet", "Cadet", "Pilot", "Public"];
+const names = ["Admin", "Comet", "Nova", "Quasar", "Pulsar", "Nebula", "Eclipse", "Visitor"];
+const roster: RosterPilot[] = names.map((name, i) => ({
   id: i + 1,
   name,
   isAdmin: i === 0,

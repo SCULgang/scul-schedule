@@ -79,7 +79,8 @@ npm run dev       # http://localhost:5173, in a second terminal
 ```
 
 Use "Sign in locally" with a pilot id: 1 is an Administrator, 2 an Operator, 3, 4 and 7 are in
-the Pilot group, and 5 and 6 are Cadets, who can't create schedules. This isn't in the built site.
+the Pilot group, 5 and 6 are Cadets, who can't create schedulers, and 8 is in the Public group,
+who can't sign in. This isn't in the built site.
 
 `npm test` covers Postgres. To cover MySQL 5.7 too, as CI does:
 
