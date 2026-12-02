@@ -1,9 +1,9 @@
-import { type Availability, type Schedule, SLOTS, type Slot } from "./api";
+import { type Availability, type Schedule, slotsOn } from "./api";
 import { daysBetween } from "./dates";
 
 export interface Candidate {
   day: string;
-  slot: Slot;
+  slot: string;
   yes: string[];
   maybe: string[];
   /** Respondents who said no or left it blank. */
@@ -11,7 +11,7 @@ export interface Candidate {
 }
 
 /** Who can make one time, out of everyone who has responded. */
-export function tally(responses: NonNullable<Schedule["responses"]>, day: string, slot: Slot): Candidate {
+export function tally(responses: NonNullable<Schedule["responses"]>, day: string, slot: string): Candidate {
   const named = (match: (answer: string | undefined) => boolean) =>
     responses.filter((r) => match(r.availability[day]?.[slot])).map((r) => r.name);
   return {
@@ -24,29 +24,39 @@ export function tally(responses: NonNullable<Schedule["responses"]>, day: string
 }
 
 /**
- * The times more than half of the respondents can make (yes or maybe), best first. It's worked
- * out per slot: being free at different times of the same day doesn't get people together.
- * Invited pilots who haven't responded don't count either way.
+ * The offered times more than half of the respondents can make (yes or maybe), best first. It's
+ * worked out per slot: being free at different times of the same day doesn't get people together.
+ * Pilots who haven't responded don't count either way.
  */
-export function bestTimes(schedule: Pick<Schedule, "start" | "end" | "responses">): Candidate[] {
+export function bestTimes(schedule: Pick<Schedule, "start" | "end" | "slots" | "days" | "responses">): Candidate[] {
   const responses = schedule.responses ?? [];
   const available = (c: Candidate) => c.yes.length + c.maybe.length;
   return daysBetween(schedule.start, schedule.end)
-    .flatMap((day) => SLOTS.map((slot) => tally(responses, day, slot)))
+    .flatMap((day) => slotsOn(schedule, day).map((slot) => tally(responses, day, slot.id)))
     .filter((c) => available(c) * 2 > responses.length)
     .sort((a, b) => available(b) - available(a) || b.yes.length - a.yes.length);
 }
 
+/** Only the answers to times the schedule offers. */
+export function offeredOnly(schedule: Pick<Schedule, "start" | "end" | "slots" | "days">, availability: Availability) {
+  const kept: Availability = {};
+  for (const [day, answers] of Object.entries(availability)) {
+    if (day < schedule.start || day > schedule.end) continue;
+    const ids = slotsOn(schedule, day).map((s) => s.id);
+    const offered = Object.entries(answers).filter(([slot]) => ids.includes(slot));
+    if (offered.length) kept[day] = Object.fromEntries(offered);
+  }
+  return kept;
+}
+
 /**
- * Your answers from the newest other schedule that has any inside this one's dates, to start
+ * Your answers from the newest other schedule that has any for times this one offers, to start
  * from. Null when there are none.
  */
 export function previousAnswers(schedule: Schedule, all: Schedule[]) {
   for (const other of all) {
     if (other.id === schedule.id) continue;
-    const inRange: Availability = Object.fromEntries(
-      Object.entries(other.mine).filter(([day]) => day >= schedule.start && day <= schedule.end),
-    );
+    const inRange = offeredOnly(schedule, other.mine);
     if (Object.keys(inRange).length) return { from: other.title, availability: inRange };
   }
   return null;

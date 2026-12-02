@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NewSchedule } from "./components/NewSchedule";
 import { ScheduleCard } from "./components/ScheduleCard";
+import { ScheduleForm } from "./components/ScheduleForm";
 import { Notice } from "./components/ui";
 import { API_URL, type Dashboard, type Operations, RequestError, request } from "./lib/api";
 import { clearToken, finishSignIn, loadToken, logOutOfScul, startSignIn, whoami } from "./lib/auth";
@@ -143,6 +143,7 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
 }
 
 function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
+  const [creating, setCreating] = useState(false);
   const open = dashboard.schedules.filter((s) => s.status === "open");
   const scheduled = dashboard.schedules.filter((s) => s.status === "scheduled");
   const finished = dashboard.schedules.filter((s) => s.status === "done" || s.status === "cancelled");
@@ -150,7 +151,15 @@ function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
     list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={call} />);
   return (
     <>
-      {dashboard.roster && <NewSchedule roster={dashboard.roster} call={call} />}
+      {dashboard.me.canCreate &&
+        dashboard.roster &&
+        (creating ? (
+          <ScheduleForm roster={dashboard.roster} call={call} onDone={() => setCreating(false)} />
+        ) : (
+          <button type="button" className="primary" onClick={() => setCreating(true)}>
+            New schedule
+          </button>
+        ))}
       <section>
         <h2>Open schedules</h2>
         {open.length ? cards(open) : <p className="muted">Nothing needs your availability right now.</p>}

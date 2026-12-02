@@ -7,7 +7,13 @@ import { createPool } from "mysql2";
 import pg from "pg";
 import type { SchedulerDB } from "../supabase/functions/_shared/scheduler/core.ts";
 
-const TABLES = ["scheduler_pilot", "scheduler_schedule", "scheduler_invitee", "scheduler_answer"] as const;
+const TABLES = [
+  "scheduler_pilot",
+  "scheduler_schedule",
+  "scheduler_invitee",
+  "scheduler_answer",
+  "scheduler_response",
+] as const;
 
 /** Copies every table, all or nothing, and checks the row counts. Returns the counts. */
 export async function copyData(source: Kysely<SchedulerDB>, target: Kysely<SchedulerDB>) {

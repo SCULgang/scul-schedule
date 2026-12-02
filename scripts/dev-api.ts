@@ -10,10 +10,12 @@ import { postgres } from "../tests/databases.ts";
 const PORT = 8787;
 const SITE = "http://localhost:5173";
 
+const groups = ["Administrator", "Operator", "Pilot", "Pilot", "Cadet", "Cadet", "Pilot"];
 const roster: RosterPilot[] = ["Admin", "Comet", "Nova", "Quasar", "Pulsar", "Nebula", "Eclipse"].map((name, i) => ({
   id: i + 1,
   name,
   isAdmin: i === 0,
+  group: groups[i],
   lastMissionDate: i < 5 ? "2026-11-21" : "2019-06-01",
 }));
 
@@ -54,5 +56,5 @@ createServer(async (req, res) => {
   res.end(await response.text());
 }).listen(PORT, "127.0.0.1", () => {
   console.log(`API on http://127.0.0.1:${PORT} for ${SITE}. Pilots:`);
-  console.log(roster.map((p) => `  ${p.id} ${p.name}`).join("\n"));
+  console.log(roster.map((p) => `  ${p.id} ${p.name} (${p.group})`).join("\n"));
 });

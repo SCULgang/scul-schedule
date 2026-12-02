@@ -1,12 +1,24 @@
 import { useState } from "react";
 import type { Call } from "../App";
 import type { Dashboard, Schedule } from "../lib/api";
-import { previousAnswers } from "../lib/best";
+import { offeredOnly, previousAnswers } from "../lib/best";
 import { downloadIcs, googleCalendarLink } from "../lib/calendar";
-import { formatDay, SLOT_LABEL, slotHours } from "../lib/dates";
-import { AdminControls } from "./AdminControls";
+import { findSlot, formatDay, slotName } from "../lib/dates";
 import { AvailabilityPicker } from "./AvailabilityPicker";
+import { ManageControls } from "./ManageControls";
 import { Notice, useAction } from "./ui";
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** Where you stand with a schedule, for its badge and colour. */
+function standing(schedule: Schedule) {
+  if (!schedule.invited) return { key: "not-taking-part", label: "You're not taking part" };
+  if (schedule.status !== "open") return null;
+  if (schedule.changedSinceSaved) return { key: "changed", label: "Changed since you saved" };
+  if (Object.keys(schedule.mine).length) return { key: "filled", label: "✓ You've answered" };
+  return { key: "todo", label: "Needs your answers" };
+}
 
 export function ScheduleCard({
   schedule,
@@ -17,28 +29,35 @@ export function ScheduleCard({
   dashboard: Dashboard;
   call: Call;
 }) {
-  const { chosen, invitees } = schedule;
-  const responded = invitees.filter((p) => p.responded);
-  const waiting = invitees.filter((p) => !p.responded);
+  const { chosen, invitees, respondents } = schedule;
+  const waiting = invitees?.filter((p) => !p.responded) ?? [];
   const active = schedule.status === "open" || schedule.status === "scheduled";
+  const badge = standing(schedule);
   return (
-    <details className="card" open={active}>
+    // Starts closed: the badges say which need you.
+    <details className={`card${badge ? ` ${badge.key}` : ""}`}>
       <summary>
         <h3>{schedule.title}</h3>
         <span className="muted">
           {schedule.status === "cancelled"
             ? "Cancelled"
             : chosen
-              ? `${formatDay(chosen.day)}, ${SLOT_LABEL[chosen.slot].toLowerCase()}`
+              ? `${formatDay(chosen.day)}, ${findSlot(schedule, chosen.slot).label.toLowerCase()}`
               : `${formatDay(schedule.start)} – ${formatDay(schedule.end)}`}
         </span>
+        {badge && <span className={`badge ${badge.key}`}>{badge.label}</span>}
       </summary>
+      <p className="muted">
+        Created by {schedule.createdBy.id === dashboard.me.id ? "you" : schedule.createdBy.name}
+        {schedule.editedAt && <>, last changed {when(schedule.editedAt)}</>}.{" "}
+        {schedule.audience === "all" ? "Any pilot can fill it out." : `${invitees?.length ?? 0} pilots can fill it out.`}
+      </p>
       {schedule.note && <p className="note">{schedule.note}</p>}
 
       {schedule.status === "scheduled" && chosen && (
         <div className="picked">
           <strong>
-            {formatDay(chosen.day)} · {SLOT_LABEL[chosen.slot]} ({slotHours(chosen.slot)})
+            {formatDay(chosen.day)} · {slotName(findSlot(schedule, chosen.slot))}
           </strong>
           <div className="row">
             <a href={googleCalendarLink(schedule)} target="_blank" rel="noreferrer">
@@ -53,9 +72,9 @@ export function ScheduleCard({
 
       <p>
         <strong>
-          {responded.length} of {invitees.length} responded.
+          {invitees ? `${respondents.length} of ${invitees.length} responded.` : `${respondents.length} responded.`}
         </strong>{" "}
-        {responded.length > 0 && <>Responded: {responded.map((p) => p.name).join(", ")}. </>}
+        {respondents.length > 0 && <>Responded: {respondents.map((p) => p.name).join(", ")}. </>}
         {active && waiting.length > 0 && (
           <span className="muted">Waiting on: {waiting.map((p) => p.name).join(", ")}.</span>
         )}
@@ -64,7 +83,10 @@ export function ScheduleCard({
       {schedule.status === "open" && schedule.invited && (
         <MyAvailability schedule={schedule} all={dashboard.schedules} call={call} />
       )}
-      {dashboard.roster && active && <AdminControls schedule={schedule} roster={dashboard.roster} call={call} />}
+      {!schedule.invited && schedule.canManage && (
+        <p className="muted">You manage this schedule but aren't one of the pilots filling it out.</p>
+      )}
+      {schedule.canManage && active && <ManageControls schedule={schedule} roster={dashboard.roster} call={call} />}
     </details>
   );
 }
@@ -72,14 +94,24 @@ export function ScheduleCard({
 function MyAvailability({ schedule, all, call }: { schedule: Schedule; all: Schedule[]; call: Call }) {
   const answered = Object.keys(schedule.mine).length > 0;
   const [prefill, setPrefill] = useState(() => (answered ? null : previousAnswers(schedule, all)));
-  const [value, setValue] = useState(prefill?.availability ?? schedule.mine);
+  const [edited, setValue] = useState(prefill?.availability ?? schedule.mine);
+  // The schedule may have been edited since: drop answers to times it no longer offers.
+  const value = offeredOnly(schedule, edited);
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useAction();
   const empty = !Object.keys(value).length;
+  const canSave = answered || !empty || !!schedule.savedAt;
 
   return (
     <section>
       <h4>When can you make it?</h4>
+      {schedule.changedSinceSaved && schedule.editedAt && (
+        <Notice>
+          This schedule was changed on {when(schedule.editedAt)}
+          {schedule.savedAt ? `, after you last saved on ${when(schedule.savedAt)}` : ", after you answered"}. Check
+          your answers, then save again.
+        </Notice>
+      )}
       {prefill && (
         <Notice>
           Filled in from your answers to “{prefill.from}”. Check them, then save. Nothing is saved until you do.
@@ -99,9 +131,9 @@ function MyAvailability({ schedule, all, call }: { schedule: Schedule; all: Sche
           type="button"
           className="primary"
           // Not `disabled`, which would drop keyboard focus while saving.
-          aria-disabled={busy || (!answered && empty)}
+          aria-disabled={busy || !canSave}
           onClick={async () => {
-            if (busy || (!answered && empty)) return;
+            if (busy || !canSave) return;
             if (!(await run(() => call("submit", { id: schedule.id, availability: value })))) return;
             setPrefill(null);
             setSaved(true);

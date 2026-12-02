@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Answer, Schedule } from "../src/lib/api";
-import { bestTimes, previousAnswers } from "../src/lib/best";
+import { abbreviations } from "../src/components/AvailabilityPicker";
+import { type Answer, type Availability, type Schedule, THREE_PARTS, WHOLE_DAY } from "../src/lib/api";
+import { bestTimes, offeredOnly, previousAnswers } from "../src/lib/best";
 import { googleCalendarLink, toIcs } from "../src/lib/calendar";
-import { daysBetween, monthsBetween, slotHours } from "../src/lib/dates";
+import { daysBetween, monthsBetween, slotHours, weekOf } from "../src/lib/dates";
 
 const DAY = "2026-12-05";
 const base: Schedule = {
@@ -13,15 +14,28 @@ const base: Schedule = {
   end: "2026-12-06",
   status: "open",
   chosen: null,
+  slots: THREE_PARTS,
+  days: {},
+  audience: "selected",
   createdAt: "",
+  createdBy: { id: 1, name: "Boss" },
+  editedAt: null,
   invited: true,
+  canManage: true,
+  savedAt: null,
+  changedSinceSaved: false,
   invitees: [],
+  respondents: [],
   mine: {},
   others: {},
   responses: [],
 };
 const nights = (...answers: (Answer | undefined)[]) =>
-  answers.map((night, id) => ({ id, name: `P${id}`, availability: { [DAY]: night ? { night } : {} } }));
+  answers.map((night, id) => ({
+    id,
+    name: `P${id}`,
+    availability: { [DAY]: night ? { night } : {} } as Availability,
+  }));
 
 describe("bestTimes", () => {
   it("needs more than half of the respondents: exactly half isn't enough", () => {
@@ -40,7 +54,7 @@ describe("bestTimes", () => {
   });
 
   it("doesn't add up different slots of one day", () => {
-    const responses = [
+    const responses: NonNullable<Schedule["responses"]> = [
       { id: 1, name: "A", availability: { [DAY]: { morning: "yes" as const } } },
       { id: 2, name: "B", availability: { [DAY]: { night: "yes" as const } } },
     ];
@@ -57,6 +71,13 @@ describe("bestTimes", () => {
     }));
     expect(bestTimes({ ...base, responses }).map((c) => c.slot)).toEqual(["night", "day", "morning"]);
   });
+
+  it("only suggests times the schedule offers", () => {
+    const responses = nights("yes", "yes");
+    expect(bestTimes({ ...base, responses, days: { [DAY]: ["morning", "day"] } })).toEqual([]);
+    expect(bestTimes({ ...base, responses, days: { [DAY]: [] } })).toEqual([]);
+    expect(bestTimes({ ...base, responses, days: { [DAY]: ["night"] } })).toHaveLength(1);
+  });
 });
 
 it("starts from your newest other answers that fall inside the dates", () => {
@@ -64,6 +85,25 @@ it("starts from your newest other answers that fall inside the dates", () => {
   const outside = { ...base, id: "c", mine: { "2026-11-01": { day: "yes" as const } } };
   expect(previousAnswers(base, [base, outside, older])).toEqual({ from: "Older", availability: older.mine });
   expect(previousAnswers(base, [base, outside])).toBeNull();
+  // Not for times this schedule doesn't offer.
+  expect(previousAnswers({ ...base, slots: WHOLE_DAY }, [base, older])).toBeNull();
+});
+
+it("drops answers to times that aren't offered", () => {
+  const schedule = { ...base, days: { [DAY]: ["night"], "2026-12-06": [] } };
+  const answers: Availability = {
+    [DAY]: { morning: "yes", night: "no" },
+    "2026-12-06": { day: "yes" },
+    "2026-12-07": { day: "yes" },
+  };
+  expect(offeredOnly(schedule, answers)).toEqual({ [DAY]: { night: "no" } });
+});
+
+it("tells time slots apart on small buttons", () => {
+  expect(abbreviations(WHOLE_DAY)).toEqual({ all: "" });
+  expect(abbreviations(THREE_PARTS)).toEqual({ morning: "M", day: "D", night: "N" });
+  const similar = ["Morning", "Midday", "Mid-evening"].map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
+  expect(abbreviations(similar)).toEqual({ t0: "Mo", t1: "Mid", t2: "Mid" });
 });
 
 describe("dates", () => {
@@ -77,20 +117,31 @@ describe("dates", () => {
   });
 
   it("shows the slot hours", () => {
-    expect((["morning", "day", "night"] as const).map(slotHours)).toEqual([
-      "7 AM–12 PM",
-      "12 PM–5 PM",
-      "5 PM–10 PM",
-    ]);
+    expect(THREE_PARTS.map(slotHours)).toEqual(["7 AM–12 PM", "12 PM–5 PM", "5 PM–10 PM"]);
+    expect(slotHours({ id: "x", label: "x", start: "18:30", end: "23:45" })).toBe("6:30 PM–11:45 PM");
+    expect(slotHours(WHOLE_DAY[0])).toBe("");
+  });
+
+  it("finds the Sunday a week starts on", () => {
+    expect(["2026-12-05", "2026-12-06", "2026-12-07"].map(weekOf)).toEqual(["2026-11-29", "2026-12-06", "2026-12-06"]);
   });
 });
 
 it("exports the whole slot in SCUL's time zone", () => {
-  const picked = { ...base, note: "é".repeat(60), chosen: { day: DAY, slot: "night" as const } };
+  const picked = { ...base, note: "é".repeat(60), chosen: { day: DAY, slot: "night" } };
   const ics = toIcs(picked);
   expect(ics).toContain("DTSTART;TZID=America/New_York:20261205T170000\r\n");
   expect(ics).toContain("DTEND;TZID=America/New_York:20261205T220000\r\n");
   expect(ics).toContain("SUMMARY:Ride\\; then food\\, maybe\r\n");
   for (const line of ics.split("\r\n")) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
   expect(new URL(googleCalendarLink(picked)).searchParams.get("dates")).toBe("20261205T170000/20261205T220000");
+});
+
+it("exports a time slot without hours as an all-day event", () => {
+  const picked = { ...base, slots: WHOLE_DAY, chosen: { day: DAY, slot: "all" } };
+  const ics = toIcs(picked);
+  expect(ics).toContain("DTSTART;VALUE=DATE:20261205\r\n");
+  expect(ics).toContain("DTEND;VALUE=DATE:20261206\r\n");
+  const link = new URL(googleCalendarLink(picked)).searchParams;
+  expect([link.get("dates"), link.get("ctz")]).toEqual(["20261205/20261206", null]);
 });

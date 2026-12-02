@@ -119,6 +119,19 @@ label.check {
   gap: 0.5rem;
   margin: 0;
 }
+label.check small {
+  font-size: 0.7rem;
+}
+label.inline {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+button[aria-pressed="true"]:not(.slot) {
+  border-color: var(--green);
+  color: var(--green);
+}
 fieldset {
   min-width: 0;
   margin: 0 0 1rem;
@@ -156,6 +169,54 @@ summary {
   display: inline;
   margin-right: 0.75rem;
   overflow-wrap: anywhere;
+}
+/* Where you stand with a schedule: a coloured edge and a badge. */
+.card.todo {
+  border-left: 5px solid var(--amber);
+}
+.card.changed {
+  border-left: 5px solid var(--cyan);
+}
+.card.filled {
+  border-left: 5px solid var(--green);
+}
+.card.not-taking-part {
+  border-left: 5px dashed var(--muted);
+}
+.badge {
+  display: inline-block;
+  margin-left: 0.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.badge.todo {
+  color: var(--amber);
+}
+.badge.changed {
+  color: var(--cyan);
+}
+.badge.filled {
+  color: var(--green);
+}
+.badge.not-taking-part {
+  color: var(--muted);
+  border-style: dashed;
+}
+form.edit {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+ol.slots {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+ol.slots label {
+  margin: 0;
 }
 .notice,
 .picked {
@@ -242,6 +303,19 @@ summary {
 }
 .day.today {
   border-color: var(--cyan);
+}
+.day.left-out {
+  border-style: dashed;
+  color: #667066;
+  text-decoration: line-through;
+}
+.day-toggle {
+  padding: 0.1rem 0.25rem;
+  font-size: 0.75rem;
+}
+.day.left-out .day-toggle {
+  text-decoration: line-through;
+  opacity: 0.7;
 }
 .slot {
   display: flex;

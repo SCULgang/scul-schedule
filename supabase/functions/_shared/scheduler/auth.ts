@@ -14,6 +14,8 @@ export interface RosterPilot {
   id: number;
   name: string;
   isAdmin: boolean;
+  /** Their scul.org group's name, or null if scul.org doesn't name it. */
+  group: string | null;
   lastMissionDate: string | null;
 }
 
@@ -63,7 +65,10 @@ interface RosterReply {
   errors?: unknown[];
 }
 
-/** scul.org's pilots, with its Administrator group as admins. Both queries are public. */
+/**
+ * scul.org's pilots with their groups, and its Administrator group as admins. Both queries are
+ * public.
+ */
 export async function fetchRoster(url: string, fetcher: typeof fetch = fetch): Promise<RosterPilot[]> {
   const res = await fetcher(url, {
     method: "POST",
@@ -74,15 +79,16 @@ export async function fetchRoster(url: string, fetcher: typeof fetch = fetch): P
   if (!res.ok) throw new Error(`Roster request failed (${res.status})`);
   const { data, errors: problems } = (await res.json()) as RosterReply;
   if (problems?.length || !data) throw new Error(`Roster query failed: ${JSON.stringify(problems)}`);
-  const admins = new Set(data.sculGroups.filter((g) => g.groupName === "Administrator").map((g) => g.id));
+  const groups = new Map(data.sculGroups.map((g) => [g.id, g.groupName]));
   // Without this, a renamed group would quietly leave the scheduler with no admins.
-  if (!admins.size) throw new Error("scul.org has no Administrator group");
+  if (![...groups.values()].includes("Administrator")) throw new Error("scul.org has no Administrator group");
   return data.pilots
     .filter((p) => p.gangName && p.gangName !== "none")
     .map((p) => ({
       id: p.id,
       name: p.gangName as string,
-      isAdmin: admins.has(p.groupId),
+      isAdmin: groups.get(p.groupId) === "Administrator",
+      group: groups.get(p.groupId) ?? null,
       lastMissionDate: p.lastMissionDate,
     }));
 }

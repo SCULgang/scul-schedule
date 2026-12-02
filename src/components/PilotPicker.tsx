@@ -1,10 +1,23 @@
 import { useState } from "react";
-import type { Dashboard } from "../lib/api";
+import { CREATOR_GROUPS, type Dashboard } from "../lib/api";
 import { addDays, today } from "../lib/dates";
 
-type Pilot = { id: number; name: string; lastMissionDate?: string | null };
+type Pilot = { id: number; name: string; group?: string | null; lastMissionDate?: string | null };
 
-/** Picks pilots. Shows those who flew in the last two years, until you search or show everyone. */
+/** scul.org's groups on the roster: the ones that can create schedules first, then the rest. */
+function groupsIn(roster: Pilot[]) {
+  const names = [...new Set(roster.map((p) => p.group).filter((g): g is string => !!g))];
+  const rank = (g: string) => {
+    const i = (CREATOR_GROUPS as readonly string[]).indexOf(g);
+    return i < 0 ? CREATOR_GROUPS.length : i;
+  };
+  return names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+/**
+ * Picks pilots, one by one or a scul.org group at a time. Shows those who flew in the last two
+ * years, until you search or show everyone.
+ */
 export function PilotPicker({
   roster,
   invited = [],
@@ -28,6 +41,7 @@ export function PilotPicker({
       : everyone || value.includes(p.id) || (p.lastMissionDate ?? "") >= recent,
   );
   const toggle = (id: number) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
+  const add = (ids: number[]) => onChange([...new Set([...value, ...ids])]);
 
   return (
     <fieldset>
@@ -43,13 +57,17 @@ export function PilotPicker({
         </label>
       </div>
       <div className="row">
-        <button
-          type="button"
-          className="link"
-          onClick={() => onChange([...new Set([...value, ...shown.map((p) => p.id)])])}
-        >
+        <button type="button" className="link" onClick={() => add(shown.map((p) => p.id))}>
           Pick all {shown.length} shown
         </button>
+        {groupsIn(roster).map((group) => {
+          const members = roster.filter((p) => p.group === group);
+          return (
+            <button key={group} type="button" className="link" onClick={() => add(members.map((p) => p.id))}>
+              Add every {group} ({members.length})
+            </button>
+          );
+        })}
         <button type="button" className="link" onClick={() => onChange([])}>
           Clear
         </button>
@@ -59,6 +77,7 @@ export function PilotPicker({
           <label key={p.id} className="check">
             <input type="checkbox" checked={value.includes(p.id)} onChange={() => toggle(p.id)} />
             {p.name}
+            {p.group && <small className="muted">{p.group}</small>}
           </label>
         ))}
         {!shown.length && <p className="muted">No pilots found.</p>}
