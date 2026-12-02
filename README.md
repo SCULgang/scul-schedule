@@ -3,8 +3,8 @@
 Finds a time for SCUL events, at [schedule.scul.org](https://schedule.scul.org).
 
 Only scul.org's **Administrator**, **Operator**, **Pilot** and **Cadet** groups can use it; other
-groups, like Public and Xray, can't sign in. The header links back to scul.org, your profile there,
-Mission Control, the BBS and HAL.
+groups, like Public and Xray, can't sign in. A box beside the schedules (above them on phones)
+has your name, Logout, and links to scul.org, your profile there, Mission Control, the BBS and HAL.
 
 - **Pilots** (any of those groups, Cadets included) sign in with scul.org, see the open schedules they can fill out, and mark each time
   the schedule offers yes, maybe or no. They can clear a week or everything (after a

@@ -20,43 +20,120 @@ body {
   background: rgb(8 8 8);
   color: var(--text);
 }
+/* The logo and title on top, then the schedules with a column for you and scul.org's links:
+   on the right on wide screens, above the schedules on narrow ones. */
 header,
-main {
-  max-width: 64rem;
+.layout {
+  max-width: 84rem;
   margin: 0 auto;
   padding: 0.75rem 1rem;
 }
 header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  border-bottom: 1px solid var(--line);
-}
-header p {
-  margin: 0;
-}
-.brand {
-  display: flex;
   align-items: center;
   gap: 0.75rem;
+  border-bottom: 1px solid var(--line);
 }
-.brand img {
+header img {
   display: block;
   width: 11rem;
   height: auto;
 }
-header nav {
-  flex-basis: 100%;
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  align-items: start;
+  gap: 1.5rem;
 }
-header nav ul {
+main {
+  grid-row: 1;
+  min-width: 0;
+}
+.side {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 1rem;
+  margin-top: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.side .me {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+.side .me h2 {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+.side ul {
+  display: grid;
+  gap: 0.15rem;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.side nav a {
+  display: block;
+  padding: 0.4rem 0.6rem;
+  border-radius: 4px;
+  text-decoration: none;
+}
+.side nav a:hover {
+  background: #132013;
+  color: var(--green);
+}
+.side nav a::after {
+  content: " \2197";
+  color: var(--muted);
+  font-size: 0.8em;
+}
+/* Phones: a compact box above the schedules, with the links as a row of chips. */
+@media (max-width: 50rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  main {
+    grid-row: 2;
+  }
+  .side {
+    grid-column: 1;
+    position: static;
+    margin: 0 0 1rem;
+    padding: 0.6rem 0.75rem;
+  }
+  .side .me {
+    margin-bottom: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+  .side .me h2 {
+    flex-basis: auto;
+    margin-right: auto;
+  }
+  .side ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .side nav a {
+    padding: 0.3rem 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 0.9rem;
+  }
+  header img {
+    width: 8.5rem;
+  }
 }
 h1,
 h2,

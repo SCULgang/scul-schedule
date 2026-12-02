@@ -83,58 +83,65 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
   return (
     <>
       <header>
-        <div className="brand">
-          <a href={SCUL}>
-            <img src="/scul-logo.svg" alt="SCUL home" width={180} height={61} />
-          </a>
-          <h1>Schedule</h1>
-        </div>
-        {dashboard && (
-          <p>
-            {dashboard.me.name}
-            {dashboard.me.isAdmin && " (admin)"}{" "}
-            <button type="button" className="link" onClick={logOut}>
-              Log out of scul.org on all devices
-            </button>
-          </p>
-        )}
-        <nav aria-label="SCUL">
-          <ul>
-            <li>
-              <a href={SCUL}>SCUL.org</a>
-            </li>
-            {dashboard && (
-              <li>
-                <a href={`${SCUL}/pilots/${dashboard.me.id}`}>My profile</a>
-              </li>
-            )}
-            <li>
-              <a href={`${SCUL}/missioncontrol`}>Mission Control</a>
-            </li>
-            <li>
-              <a href={`${SCUL}/bbs/`}>BBS</a>
-            </li>
-            <li>
-              <a href={`${SCUL}/HAL/`}>HAL</a>
-            </li>
-          </ul>
-        </nav>
+        <a href={SCUL}>
+          <img src="/scul-logo.svg" alt="SCUL home" width={180} height={61} />
+        </a>
+        <h1>Schedule</h1>
       </header>
-      <main>
-        {error && <Notice error>{error}</Notice>}
-        {loading ? (
-          <p role="status">Loading…</p>
-        ) : dashboard ? (
-          <Schedules key={dashboard.me.id} dashboard={dashboard} call={call} />
-        ) : (
-          <SignIn
-            devSignIn={(a) => {
-              setError(null);
-              void start(a);
-            }}
-          />
-        )}
-      </main>
+      <div className="layout">
+        <aside className="side">
+          {dashboard && (
+            <div className="me">
+              <h2>{dashboard.me.name}</h2>
+              {dashboard.me.isAdmin && <span className="muted">Admin</span>}
+              <button
+                type="button"
+                className="link"
+                title="Logs you out of scul.org on every device"
+                onClick={logOut}
+              >
+                Logout
+              </button>
+            </div>
+          )}
+          <nav aria-label="SCUL">
+            <ul>
+              <li>
+                <a href={SCUL}>SCUL.org</a>
+              </li>
+              {dashboard && (
+                <li>
+                  <a href={`${SCUL}/pilots/${dashboard.me.id}`}>My profile</a>
+                </li>
+              )}
+              <li>
+                <a href={`${SCUL}/missioncontrol`}>Mission Control</a>
+              </li>
+              <li>
+                <a href={`${SCUL}/bbs/`}>BBS</a>
+              </li>
+              <li>
+                <a href={`${SCUL}/HAL/`}>HAL</a>
+              </li>
+            </ul>
+          </nav>
+        </aside>
+        <main>
+          {error && <Notice error>{error}</Notice>}
+          {loading ? (
+            <p role="status">Loading…</p>
+          ) : dashboard ? (
+            <Schedules key={dashboard.me.id} dashboard={dashboard} call={call} />
+          ) : (
+            <SignIn
+              devSignIn={(a) => {
+                setError(null);
+                void start(a);
+              }}
+            />
+          )}
+        </main>
+      </div>
     </>
   );
 }
