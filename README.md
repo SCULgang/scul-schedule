@@ -73,8 +73,10 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
    ```
 
    Never put the private key in this repository or Supabase.
-2. **Database:** use a Supabase project. It can be shared with other apps: every name here
-   starts with `scheduler_`, and the function is called `api`. Run **all** of
+2. **Database:** use a Supabase project. For now the scheduler runs in Fuzz's personal project
+   (`mtrokykyfwxpgxivxfvb`), which other apps of Fuzz's share, so only Fuzz can change its
+   secrets, function or tables. Sharing is safe: every table here starts with `scheduler_`, and
+   the function is called `api`. Run **all** of
    `supabase/functions/_shared/scheduler/schema.sql` in its SQL editor. The last part closes the
    tables to the public, so don't skip it.
 3. **API:** with the [Supabase CLI](https://supabase.com/docs/guides/cli):
@@ -92,7 +94,8 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
    - **Pages → Source:** GitHub Actions.
    - **Pages → Custom domain:** `schedule.scul.org`. The site must be at the root of its domain.
    - **Secrets and variables → Actions → Variables:** set `VITE_API_URL` to
-     `https://<ref>.supabase.co/functions/v1/api`.
+     `https://<ref>.supabase.co/functions/v1/api`. In Fuzz's project, that's
+     `https://mtrokykyfwxpgxivxfvb.supabase.co/functions/v1/api`.
 5. **DNS:** add a `CNAME` record from `schedule` to `sculgang.github.io`. Once GitHub has
    issued the certificate, turn on **Enforce HTTPS**.
 6. Run the **CI** workflow on `main`. It publishes the site if the tests pass.
