@@ -3,7 +3,7 @@ import { abbreviations } from "../src/components/AvailabilityPicker";
 import { type Answer, type Availability, type Schedule, THREE_PARTS, WHOLE_DAY } from "../src/lib/api";
 import { bestTimes, offeredOnly, previousAnswers } from "../src/lib/best";
 import { googleCalendarLink, toIcs } from "../src/lib/calendar";
-import { daysBetween, monthsBetween, slotHours, weekOf } from "../src/lib/dates";
+import { daysBetween, hasPassed, monthsBetween, slotHours, weekOf } from "../src/lib/dates";
 
 const DAY = "2026-12-05";
 const base: Schedule = {
@@ -144,4 +144,16 @@ it("exports a time slot without hours as an all-day event", () => {
   expect(ics).toContain("DTEND;VALUE=DATE:20261206\r\n");
   const link = new URL(googleCalendarLink(picked)).searchParams;
   expect([link.get("dates"), link.get("ctz")]).toEqual(["20261205/20261206", null]);
+});
+
+it("counts a picked time as past once it has ended in SCUL's time zone", () => {
+  const night = { ...base, chosen: { day: DAY, slot: "night" } };
+  const allDay = { ...base, slots: WHOLE_DAY, chosen: { day: DAY, slot: "all" } };
+  // 9:59 PM and 10:00 PM in New York on the day (UTC-5 in December).
+  expect(hasPassed(night, new Date("2026-12-06T02:59:00Z"))).toBe(false);
+  expect(hasPassed(night, new Date("2026-12-06T03:00:00Z"))).toBe(true);
+  // All day lasts until midnight there, though it's already the next day in UTC.
+  expect(hasPassed(allDay, new Date("2026-12-06T04:59:00Z"))).toBe(false);
+  expect(hasPassed(allDay, new Date("2026-12-06T05:00:00Z"))).toBe(true);
+  expect(hasPassed(base, new Date("2030-01-01T00:00:00Z"))).toBe(false);
 });

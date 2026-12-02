@@ -111,7 +111,7 @@ export function ScheduleForm({
         if (ok) onDone();
       }}
     >
-      {schedule ? <h4>Edit schedule</h4> : <h2>New schedule</h2>}
+      {schedule ? <h4>Edit scheduler</h4> : <h2>New scheduler</h2>}
       <label>
         What's it for?
         <input required maxLength={MAX_TITLE} value={title} onChange={(e) => set({ title: e.target.value })} />
@@ -194,7 +194,7 @@ export function ScheduleForm({
           className="primary"
           disabled={busy || !offeredDays || (audience === "selected" && !pilots.length)}
         >
-          {busy ? "Saving…" : schedule ? "Save changes" : "Create schedule"}
+          {busy ? "Saving…" : schedule ? "Save changes" : "Create scheduler"}
         </button>
         <button type="button" onClick={onDone}>
           {schedule ? "Cancel" : "Close"}

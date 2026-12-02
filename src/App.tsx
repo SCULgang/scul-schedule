@@ -3,6 +3,7 @@ import { ScheduleCard } from "./components/ScheduleCard";
 import { ScheduleForm } from "./components/ScheduleForm";
 import { Notice } from "./components/ui";
 import { API_URL, type Dashboard, type Operations, RequestError, request } from "./lib/api";
+import { hasPassed } from "./lib/dates";
 import { clearToken, finishSignIn, loadToken, logOutOfScul, SCUL, startSignIn, whoami } from "./lib/auth";
 
 /** Runs an operation, then reloads the dashboard. */
@@ -178,8 +179,12 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
 function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
   const [creating, setCreating] = useState(false);
   const open = dashboard.schedules.filter((s) => s.status === "open");
-  const scheduled = dashboard.schedules.filter((s) => s.status === "scheduled");
-  const finished = dashboard.schedules.filter((s) => s.status === "done" || s.status === "cancelled");
+  // Picked times that have ended join done and cancelled ones, out of the way.
+  const now = new Date();
+  const scheduled = dashboard.schedules.filter((s) => s.status === "scheduled" && !hasPassed(s, now));
+  const past = dashboard.schedules.filter(
+    (s) => s.status === "done" || s.status === "cancelled" || (s.status === "scheduled" && hasPassed(s, now)),
+  );
   const cards = (list: Dashboard["schedules"]) =>
     list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={call} />);
   return (
@@ -190,11 +195,11 @@ function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
           <ScheduleForm roster={dashboard.roster} call={call} onDone={() => setCreating(false)} />
         ) : (
           <button type="button" className="primary" onClick={() => setCreating(true)}>
-            New schedule
+            New scheduler
           </button>
         ))}
       <section>
-        <h2>Open schedules</h2>
+        <h2>Open schedulers</h2>
         {open.length ? cards(open) : <p className="muted">Nothing needs your availability right now.</p>}
       </section>
       {scheduled.length > 0 && (
@@ -203,11 +208,13 @@ function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
           {cards(scheduled)}
         </section>
       )}
-      {finished.length > 0 && (
-        <section>
-          <h2>History</h2>
-          {cards(finished)}
-        </section>
+      {past.length > 0 && (
+        <details className="past">
+          <summary>
+            <h2>Past schedulers ({past.length})</h2>
+          </summary>
+          {cards(past)}
+        </details>
       )}
     </>
   );

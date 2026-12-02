@@ -8,8 +8,15 @@ has your name, Logout, and links to scul.org, your profile there, Mission Contro
 
 - **Pilots** (any of those groups, Cadets included) sign in with scul.org, see the open schedules they can fill out, and mark each time
   the schedule offers yes, maybe or no. They can clear a week or everything (after a
-  confirmation) before saving. Schedules start collapsed, with a badge saying whether they still
-  need answers, have been answered, or changed since you last saved.
+  confirmation) before saving.
+  A scheduler they haven't answered yet starts filled in from their answers to the newest other
+  scheduler with answers for the same days and times. That's only a starting point: it isn't
+  saved, and nobody sees it, until they press save. The scheduler is marked "Not saved yet"
+  (as is any with changes that aren't saved), and the browser asks before leaving the page.
+- Schedulers start collapsed, with a badge saying whether they still need answers, have been
+  answered, have unsaved changes, or changed since you last saved. Once a picked time has ended
+  (in SCUL's time zone), the scheduler moves to the collapsed **Past schedulers** section, along
+  with ones marked done or cancelled.
 - **Creators**, anyone in the Administrator, Operator or Pilot group (not Cadets), create
   schedules and choose:
   - who can fill it out: **any pilot** (the default), or only the pilots they pick, one by one or

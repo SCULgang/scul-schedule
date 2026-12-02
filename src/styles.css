@@ -263,6 +263,12 @@ fieldset {
 summary {
   cursor: pointer;
 }
+details.past {
+  margin-top: 1.5rem;
+}
+details.past > summary h2 {
+  display: inline;
+}
 .card > summary h3 {
   display: inline;
   margin-right: 0.75rem;
@@ -270,6 +276,9 @@ summary {
 }
 /* Where you stand with a schedule: a coloured edge and a badge. */
 .card.todo {
+  border-left: 5px solid var(--amber);
+}
+.card.unsaved {
   border-left: 5px solid var(--amber);
 }
 .card.changed {
@@ -292,6 +301,12 @@ summary {
 }
 .badge.todo {
   color: var(--amber);
+}
+.badge.unsaved {
+  color: #000;
+  background: var(--amber);
+  border-color: var(--amber);
+  font-weight: 600;
 }
 .badge.changed {
   color: var(--cyan);
@@ -321,6 +336,9 @@ ol.slots label {
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--cyan);
   border-radius: 4px;
+}
+.notice.warning {
+  border-color: var(--amber);
 }
 .notice.error {
   border-color: #ff6b5e;

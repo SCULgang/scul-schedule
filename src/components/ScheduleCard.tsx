@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { Availability } from "../lib/api";
 import type { Call } from "../App";
 import type { Dashboard, Schedule } from "../lib/api";
 import { offeredOnly, previousAnswers } from "../lib/best";
@@ -11,10 +12,21 @@ import { Notice, useAction } from "./ui";
 const when = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
+/** Whether two sets of answers are the same, whatever order they're in. */
+const sameAnswers = (a: Availability, b: Availability) => {
+  const flat = (v: Availability) =>
+    Object.entries(v)
+      .flatMap(([day, answers]) => Object.entries(answers).map(([slot, answer]) => `${day}/${slot}=${answer}`))
+      .sort()
+      .join();
+  return flat(a) === flat(b);
+};
+
 /** Where you stand with a schedule, for its badge and colour. */
-function standing(schedule: Schedule) {
+function standing(schedule: Schedule, unsaved: boolean) {
   if (!schedule.invited) return { key: "not-taking-part", label: "You're not taking part" };
   if (schedule.status !== "open") return null;
+  if (unsaved) return { key: "unsaved", label: "Not saved yet" };
   if (schedule.changedSinceSaved) return { key: "changed", label: "Changed since you saved" };
   if (Object.keys(schedule.mine).length) return { key: "filled", label: "✓ You've answered" };
   return { key: "todo", label: "Needs your answers" };
@@ -32,7 +44,9 @@ export function ScheduleCard({
   const { chosen, invitees, respondents } = schedule;
   const waiting = invitees?.filter((p) => !p.responded) ?? [];
   const active = schedule.status === "open" || schedule.status === "scheduled";
-  const badge = standing(schedule);
+  // Answers changed here, or filled in from another scheduler, but not saved.
+  const [unsaved, setUnsaved] = useState(false);
+  const badge = standing(schedule, unsaved);
   return (
     // Starts closed: the badges say which need you.
     <details className={`card${badge ? ` ${badge.key}` : ""}`}>
@@ -81,7 +95,7 @@ export function ScheduleCard({
       </p>
 
       {schedule.status === "open" && schedule.invited && (
-        <MyAvailability schedule={schedule} all={dashboard.schedules} call={call} />
+        <MyAvailability schedule={schedule} all={dashboard.schedules} call={call} onUnsaved={setUnsaved} />
       )}
       {!schedule.invited && schedule.canManage && (
         <p className="muted">You manage this schedule but aren't one of the pilots filling it out.</p>
@@ -91,7 +105,17 @@ export function ScheduleCard({
   );
 }
 
-function MyAvailability({ schedule, all, call }: { schedule: Schedule; all: Schedule[]; call: Call }) {
+function MyAvailability({
+  schedule,
+  all,
+  call,
+  onUnsaved,
+}: {
+  schedule: Schedule;
+  all: Schedule[];
+  call: Call;
+  onUnsaved: (unsaved: boolean) => void;
+}) {
   const answered = Object.keys(schedule.mine).length > 0;
   const [prefill, setPrefill] = useState(() => (answered ? null : previousAnswers(schedule, all)));
   const [edited, setValue] = useState(prefill?.availability ?? schedule.mine);
@@ -101,6 +125,16 @@ function MyAvailability({ schedule, all, call }: { schedule: Schedule; all: Sche
   const { busy, error, run } = useAction();
   const empty = !Object.keys(value).length;
   const canSave = answered || !empty || !!schedule.savedAt;
+  const unsaved = !sameAnswers(value, schedule.mine);
+
+  useEffect(() => {
+    onUnsaved(unsaved);
+    if (!unsaved) return;
+    // Asks before leaving the page with answers that aren't saved.
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [unsaved, onUnsaved]);
 
   return (
     <section>
@@ -113,8 +147,9 @@ function MyAvailability({ schedule, all, call }: { schedule: Schedule; all: Sche
         </Notice>
       )}
       {prefill && (
-        <Notice>
-          Filled in from your answers to “{prefill.from}”. Check them, then save. Nothing is saved until you do.
+        <Notice warning>
+          <strong>Not saved yet.</strong> These are filled in from your answers to “{prefill.from}”, so you don't
+          have to start over. Check them, then press “Save my availability”. Nobody sees them until you do.
         </Notice>
       )}
       <AvailabilityPicker
@@ -142,7 +177,9 @@ function MyAvailability({ schedule, all, call }: { schedule: Schedule; all: Sche
           {busy ? "Saving…" : answered ? "Update my availability" : "Save my availability"}
         </button>
         <span role="status" className="muted">
-          {saved && (empty ? "Your response was removed." : "Saved. You can change it until a date is picked.")}
+          {unsaved
+            ? "Not saved yet."
+            : saved && (empty ? "Your response was removed." : "Saved. You can change it until a date is picked.")}
         </span>
       </div>
       {error && <Notice error>{error}</Notice>}

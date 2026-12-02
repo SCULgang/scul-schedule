@@ -43,6 +43,15 @@ export const slotName = (slot: TimeSlot) => (slotHours(slot) ? `${slot.label} ($
 export const findSlot = (schedule: { slots: TimeSlot[] }, id: string): TimeSlot =>
   schedule.slots.find((s) => s.id === id) ?? { id, label: id, start: null, end: null };
 
+/** Whether a schedule's picked time has ended, in SCUL's time zone. A time without hours ends at midnight. */
+export function hasPassed(schedule: { chosen: { day: string; slot: string } | null; slots: TimeSlot[] }, now = new Date()) {
+  if (!schedule.chosen) return false;
+  const day = now.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  const time = now.toLocaleTimeString("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const end = findSlot(schedule, schedule.chosen.slot).end ?? "24:00";
+  return schedule.chosen.day < day || (schedule.chosen.day === day && end <= time);
+}
+
 /** The Sunday-to-Saturday week a day is in, by its Sunday. */
 export const weekOf = (day: string) => addDays(day, -utc(day).getUTCDay());
 
