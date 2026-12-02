@@ -83,9 +83,12 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
 
    ```bash
    npx supabase login
-   npx supabase secrets set --project-ref <ref> SSO_PUBLIC_KEY="$(cat sso.pub)"
+   npx supabase secrets set --project-ref <ref> SSO_PUBLIC_KEY="$(tr '\n' ' ' < sso.pub)"
    npx supabase functions deploy api --project-ref <ref>
    ```
+
+   The key goes in on one line, because on Windows a secret is cut off at its first line break.
+   The function can read the key on one line.
 
    Supabase sets `SUPABASE_DB_URL` itself. Optional secrets: `ALLOWED_ORIGIN` (default
    `https://schedule.scul.org`), `SCUL_GRAPHQL_URL` (default `https://scul.org/graphql`) and
