@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "jose": "npm:jose@6.2.18",
+    "kysely": "npm:kysely@0.29.9",
+    "pg": "npm:pg@8.23.1"
+  }
+}

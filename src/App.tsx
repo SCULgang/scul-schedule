@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { NewSchedule } from "./components/NewSchedule";
+import { ScheduleCard } from "./components/ScheduleCard";
+import { Notice } from "./components/ui";
+import { API_URL, type Dashboard, type Operations, RequestError, request } from "./lib/api";
+import { clearToken, finishSignIn, loadToken, logOutOfScul, startSignIn, whoami } from "./lib/auth";
+
+/** Runs an operation, then reloads the dashboard. */
+export type Call = <Op extends keyof Operations>(
+  op: Op,
+  args: Operations[Op]["args"],
+) => Promise<Operations[Op]["result"]>;
+
+export function App({ assertion, problem }: { assertion: string | null; problem: string | null }) {
+  const [token, setToken] = useState<string | null>(null);
+  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(problem);
+
+  const forget = useCallback(() => {
+    clearToken();
+    setToken(null);
+    setDashboard(null);
+  }, []);
+
+  const start = useCallback(
+    async (newAssertion: string | null) => {
+      setLoading(true);
+      try {
+        // A new sign-in never falls back to an older session, which could be another pilot's.
+        if (newAssertion) clearToken();
+        const t = newAssertion ? await finishSignIn(newAssertion) : loadToken();
+        if (!t) return;
+        // Logged out of scul.org, or someone else logged in: this session isn't theirs.
+        const scul = import.meta.env.DEV ? undefined : await whoami();
+        const next = scul === null ? null : await request("dashboard", {}, t);
+        if (!next || (scul && scul.id !== next.me.id)) {
+          await request("signOut", {}, t).catch(() => {});
+          forget();
+          return;
+        }
+        setToken(t);
+        setDashboard(next);
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 401) forget();
+        setError((e as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [forget],
+  );
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void start(assertion);
+  }, [assertion, start]);
+
+  const call: Call = async (op, args) => {
+    if (!token) throw new Error("Please sign in.");
+    try {
+      const result = await request(op, args, token);
+      setDashboard(await request("dashboard", {}, token));
+      return result;
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) {
+        forget();
+        setError("Your sign-in expired. Please sign in again.");
+      }
+      throw e;
+    }
+  };
+
+  const logOut = async () => {
+    if (token) await request("signOut", {}, token).catch(() => {});
+    forget();
+    // Local sign-ins have no scul.org login to end.
+    if (!import.meta.env.DEV) logOutOfScul();
+  };
+
+  return (
+    <>
+      <header>
+        <h1>SCUL Schedule</h1>
+        {dashboard && (
+          <p>
+            {dashboard.me.name}
+            {dashboard.me.isAdmin && " (admin)"}{" "}
+            <button type="button" className="link" onClick={logOut}>
+              Log out of scul.org on all devices
+            </button>
+          </p>
+        )}
+      </header>
+      <main>
+        {error && <Notice error>{error}</Notice>}
+        {loading ? (
+          <p role="status">Loading…</p>
+        ) : dashboard ? (
+          <Schedules key={dashboard.me.id} dashboard={dashboard} call={call} />
+        ) : (
+          <SignIn
+            devSignIn={(a) => {
+              setError(null);
+              void start(a);
+            }}
+          />
+        )}
+      </main>
+    </>
+  );
+}
+
+function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
+  const [pilot, setPilot] = useState("1");
+  return (
+    <section>
+      <p>Sign in to see the schedules you're invited to and say when you're free.</p>
+      <button type="button" className="primary" onClick={startSignIn}>
+        Sign in with scul.org
+      </button>
+      {/* Left out of the built site. Only npm run dev:api answers /assertion. */}
+      {import.meta.env.DEV && (
+        <form
+          className="row"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const res = await fetch(new URL(`/assertion?pilot=${pilot}`, API_URL));
+            devSignIn(await res.text());
+          }}
+        >
+          <label>
+            Development pilot id
+            <input value={pilot} onChange={(e) => setPilot(e.target.value)} />
+          </label>
+          <button type="submit">Sign in locally</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
+  const open = dashboard.schedules.filter((s) => s.status === "open");
+  const scheduled = dashboard.schedules.filter((s) => s.status === "scheduled");
+  const finished = dashboard.schedules.filter((s) => s.status === "done" || s.status === "cancelled");
+  const cards = (list: Dashboard["schedules"]) =>
+    list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={call} />);
+  return (
+    <>
+      {dashboard.roster && <NewSchedule roster={dashboard.roster} call={call} />}
+      <section>
+        <h2>Open schedules</h2>
+        {open.length ? cards(open) : <p className="muted">Nothing needs your availability right now.</p>}
+      </section>
+      {scheduled.length > 0 && (
+        <section>
+          <h2>Date picked</h2>
+          {cards(scheduled)}
+        </section>
+      )}
+      {finished.length > 0 && (
+        <section>
+          <h2>History</h2>
+          {cards(finished)}
+        </section>
+      )}
+    </>
+  );
+}

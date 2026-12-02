@@ -1,0 +1,5 @@
+# Pilots have no Supabase login, so there is no Supabase JWT to check. The API checks scul.org's
+# signed assertion at sign-in, and its own session token after that.
+[functions.api]
+verify_jwt = false
+import_map = "./functions/api/deno.json"
