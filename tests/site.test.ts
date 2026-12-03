@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { abbreviations } from "../src/components/AvailabilityPicker";
+import { abbreviations, spokenName } from "../src/components/AvailabilityPicker";
 import { byLastFlown } from "../src/components/PilotPicker";
 import { type Answer, type Availability, type Schedule, THREE_PARTS, WHOLE_DAY } from "../src/lib/api";
 import { bestTimes, carriedOver, offeredOnly, previousAnswers } from "../src/lib/best";
@@ -28,8 +28,10 @@ const base: Schedule = {
   invitees: [],
   respondents: [],
   mine: {},
+  myComment: "",
   others: {},
   responses: [],
+  comments: [],
 };
 const nights = (...answers: (Answer | undefined)[]) =>
   answers.map((night, id) => ({
@@ -133,6 +135,22 @@ it("carries an answer over to a shorter time inside an answered one, but not to 
   });
 });
 
+it("carries an overnight answer into the early hours of the next day", () => {
+  const night = {
+    slots: [{ id: "n", label: "Night shift", start: "22:00", end: "04:00", overnight: true as const }],
+    mine: { [DAY]: { n: "yes" as const } },
+  };
+  const dawn = { id: "d", label: "Dawn", start: "01:00", end: "03:00" };
+  const late = { id: "l", label: "Late", start: "23:00", end: "23:30" };
+  // Dawn fits into the night's tail on the 6th; Late fits the night itself on the 5th.
+  expect(carriedOver({ slots: [dawn, late] }, night)).toEqual({ [DAY]: { l: "yes" }, "2026-12-06": { d: "yes" } });
+  // Past the night's end it doesn't.
+  expect(carriedOver({ slots: [{ ...dawn, end: "05:00" }] }, night)).toEqual({});
+  // A closer same-day time beats the night before, whatever the answers.
+  const both = { slots: [...night.slots, { id: "e", label: "Early", start: "00:00", end: "04:00" }], mine: { [DAY]: { n: "no" as const }, "2026-12-06": { e: "maybe" as const } } };
+  expect(carriedOver({ slots: [dawn] }, both)).toEqual({ "2026-12-06": { d: "maybe" } });
+});
+
 it("prefers the same hours, then the closest wider time, then the more hopeful answer", () => {
   const slots = [
     { id: "wide", label: "Daytime", start: "06:00", end: "18:00" },
@@ -162,14 +180,27 @@ it("drops answers to times that aren't offered", () => {
 
 it("tells time slots apart on small buttons", () => {
   expect(abbreviations(WHOLE_DAY)).toEqual({ all: "" });
-  expect(abbreviations(THREE_PARTS)).toEqual({ morning: "M", day: "D", night: "N" });
+  // Names of up to 5 letters as they are, longer ones cut to 3.
+  expect(abbreviations(THREE_PARTS)).toEqual({ morning: "Mor", day: "Day", night: "Night" });
   const slots = (...labels: string[]) => labels.map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
   // Initials when 3 letters can't tell them apart, numbers when initials can't either.
-  expect(abbreviations(slots("Morning ride", "Morning meeting", "Night"))).toEqual({ t0: "MR", t1: "MM", t2: "N" });
+  expect(abbreviations(slots("Morning ride", "Morning meeting", "Night"))).toEqual({ t0: "MR", t1: "MM", t2: "Night" });
+  expect(abbreviations(slots("Late morning", "Late night", "Lunch"))).toEqual({ t0: "LM", t1: "LN", t2: "Lunch" });
   expect(abbreviations(slots("Midday", "Mid-evening"))).toEqual({ t0: "M", t1: "ME" });
   expect(abbreviations(slots("Morning run", "Morning ride"))).toEqual({ t0: "1", t1: "2" });
   const distinct = ["Morning", "Midday", "Night"].map((label, i) => ({ id: `t${i}`, label, start: null, end: null }));
-  expect(abbreviations(distinct)).toEqual({ t0: "Mo", t1: "Mi", t2: "N" });
+  expect(abbreviations(distinct)).toEqual({ t0: "Mor", t1: "Mid", t2: "Night" });
+  const eight = ["Early morning", "Morning", "Late morning", "Lunch", "Afternoon", "Evening", "Night", "Overnight"];
+  expect(Object.values(abbreviations(slots(...eight)))).toEqual(["Ear", "Mor", "Lat", "Lunch", "Aft", "Eve", "Night", "Ove"]);
+  // A cut that would end on a space or hyphen drops it.
+  expect(abbreviations(slots("Up early", "Nap"))).toEqual({ t0: "Up", t1: "Nap" });
+});
+
+it("names a time by what's shown when its short label isn't the start of its name", () => {
+  const slot = (label: string) => ({ id: "x", label, start: null, end: null });
+  expect(spokenName(slot("Morning"), "Mor")).toBe("Morning");
+  expect(spokenName(slot("Late morning"), "LM")).toBe("LM, Late morning");
+  expect(spokenName(slot("Morning run"), "2")).toBe("2, Morning run");
 });
 
 describe("dates", () => {

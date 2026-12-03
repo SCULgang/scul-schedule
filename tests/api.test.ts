@@ -339,6 +339,41 @@ describe.each(databases)("API on %s", (_name, open) => {
     expect((await see(admin, id))?.responses).toEqual([]);
   });
 
+  it("saves comments, shows them only to managers, and keeps them when left out", async () => {
+    const id = await create();
+    await api.call(ann, "submit", { id, availability: AVAILABILITY, comment: "  Only after 6pm on weekdays.  " });
+    expect((await see(ann, id))?.myComment).toBe("Only after 6pm on weekdays.");
+    expect((await see(bob, id))?.comments).toBeNull();
+    const [saved] = (await see(admin, id))?.comments ?? [];
+    expect(saved).toMatchObject({ id: ANN, name: "Änn 🚲", comment: "Only after 6pm on weekdays." });
+
+    // A page that doesn't send a comment leaves it as it is.
+    await api.call(ann, "submit", { id, availability: AVAILABILITY });
+    expect((await see(ann, id))?.myComment).toBe("Only after 6pm on weekdays.");
+
+    // A comment can be saved without answers, without counting as answering.
+    await api.call(bob, "submit", { id, availability: {}, comment: "Away until the 10th." });
+    expect((await see(bob, id))?.myComment).toBe("Away until the 10th.");
+    expect((await see(bob, id))?.savedAt).not.toBeNull();
+    expect((await see(admin, id))?.respondents).toEqual([{ id: ANN, name: "Änn 🚲" }]);
+    expect((await see(admin, id))?.comments?.map((c) => c.id)).toEqual([ANN, BOB]);
+
+    // Clearing both withdraws the response.
+    await api.call(bob, "submit", { id, availability: {}, comment: "" });
+    expect((await see(bob, id))).toMatchObject({ myComment: "", savedAt: null });
+    expect((await see(admin, id))?.comments?.map((c) => c.id)).toEqual([ANN]);
+
+    // Uninvited pilots' comments stop counting, like their answers. An edit doesn't tell a pilot
+    // with only a comment to check their answers: they have none.
+    await api.call(bob, "submit", { id, availability: {}, comment: "Away until the 10th." });
+    await api.call(admin, "update", { id, ...NEW, note: "Changed", pilots: [BOB] });
+    expect((await see(admin, id))?.comments?.map((c) => c.id)).toEqual([BOB]);
+    expect(await see(bob, id)).toMatchObject({ changedSinceSaved: false, myComment: "Away until the 10th." });
+
+    await expect(api.call(bob, "submit", { id, availability: {}, comment: "x".repeat(1001) })).rejects.toThrow("400");
+    await expect(api.call(bob, "submit", { id, availability: {}, comment: 5 as unknown as string })).rejects.toThrow("400");
+  });
+
   it("refuses bad answers and bad schedules", async () => {
     const id = await create();
     for (const availability of [

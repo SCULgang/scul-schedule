@@ -27,6 +27,16 @@ export const formatDay = (day: string) =>
     timeZone: "UTC",
   });
 
+/** An instant in the browser's time zone: "Dec 3, 17:25". */
+export const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+
 /** 24-hour: "7:00" → "07:00", "17:30" → "17:30" */
 export function formatTime(time: string) {
   const [h, m] = time.split(":").map(Number);

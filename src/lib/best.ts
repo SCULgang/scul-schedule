@@ -1,5 +1,5 @@
 import { type Answer, type Availability, type Schedule, slotsOn, type TimeSlot } from "./api";
-import { daysBetween } from "./dates";
+import { addDays, daysBetween } from "./dates";
 
 export interface Candidate {
   day: string;
@@ -61,31 +61,47 @@ const span = (slot: TimeSlot) =>
 
 const PREFERENCE: Record<Answer, number> = { yes: 0, maybe: 1, no: 2 };
 
+const DAY_MINUTES = 24 * 60;
+
 /**
- * How well an earlier time's answer fits one of this schedule's times, lower being better, or
- * null when it doesn't. A time with hours takes the answer from one with the same hours, or else
- * from the shortest that wholly contains it: yes to 07:00–12:00 is yes to 08:00–10:00, but not the
- * other way round. A time without hours only matches one with the same name. Ids can't be
- * trusted: a time keeps its id when its hours are edited, and presets reuse theirs.
+ * How well an earlier answer fits one of this schedule's times, lower being better, or null when
+ * it doesn't. A time with hours takes the answer from one with the same hours, or else from the
+ * shortest that wholly contains it: yes to 07:00–12:00 is yes to 08:00–10:00, but not the other
+ * way round. A time without hours only matches one with the same name. Ids can't be trusted: a
+ * time keeps its id when its hours are edited, and presets reuse theirs.
+ *
+ * `shift` moves the earlier time back a day: an overnight time answered the day before reaches
+ * into this day, so yes to 22:00–04:00 on Dec 5 is yes to 01:00–03:00 on Dec 6.
  */
-function fit(to: TimeSlot, from: TimeSlot): number | null {
+function fit(to: TimeSlot, from: TimeSlot, shift = 0): number | null {
   const a = span(to);
   const b = span(from);
   if (!a || !b) {
-    return !a && !b && to.label.trim().toLowerCase() === from.label.trim().toLowerCase() ? 0 : null;
+    return !shift && !a && !b && to.label.trim().toLowerCase() === from.label.trim().toLowerCase() ? 0 : null;
   }
-  return b.start <= a.start && a.end <= b.end ? b.end - b.start - (a.end - a.start) : null;
+  const start = b.start - shift;
+  const end = b.end - shift;
+  return start <= a.start && a.end <= end ? end - start - (a.end - a.start) : null;
 }
 
 /** Answers given to another schedule, moved onto this schedule's times that they best fit. */
 export function carriedOver(schedule: Pick<Schedule, "slots">, other: Pick<Schedule, "slots" | "mine">): Availability {
-  const moved: Availability = {};
+  // Each day's answers, plus overnight answers from the day before, which reach into it.
+  const sources = new Map<string, { from: TimeSlot; answer: Answer; shift: number }[]>();
   for (const [day, answers] of Object.entries(other.mine)) {
+    for (const [id, answer] of Object.entries(answers)) {
+      const from = other.slots.find((s) => s.id === id);
+      if (!from) continue;
+      push(sources, day, { from, answer, shift: 0 });
+      if (from.overnight) push(sources, addDays(day, 1), { from, answer, shift: DAY_MINUTES });
+    }
+  }
+  const moved: Availability = {};
+  for (const [day, answers] of sources) {
     for (const to of schedule.slots) {
       let best: { fit: number; answer: Answer } | null = null;
-      for (const [id, answer] of Object.entries(answers)) {
-        const from = other.slots.find((s) => s.id === id);
-        const f = from && fit(to, from);
+      for (const { from, answer, shift } of answers) {
+        const f = fit(to, from, shift);
         if (f == null) continue;
         // The closest fit wins; between equally close ones, the more hopeful answer.
         if (!best || f < best.fit || (f === best.fit && PREFERENCE[answer] < PREFERENCE[best.answer])) {
@@ -96,6 +112,12 @@ export function carriedOver(schedule: Pick<Schedule, "slots">, other: Pick<Sched
     }
   }
   return moved;
+}
+
+function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
 }
 
 /**

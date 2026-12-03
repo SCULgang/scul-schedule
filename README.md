@@ -18,6 +18,10 @@ BBS and HAL. Times are shown in 24-hour form.
     say), and pressing one again takes those answers away. Clear empties those days, after asking.
   - a **template**: answers for each time that apply to all those days at once, with an Undo.
 
+  Dates in the window are outlined; days outside it are faint. Pilots can also leave an optional
+  **comment** for the launch window's creator and admins, saved and edited along with their
+  answers. A comment on its own, without answers, doesn't count as answering.
+
   A tab on the side of each calendar row clears that week, and pressing it again puts the
   answers back.
   A launch window they haven't answered yet starts filled in from their answers to the newest
@@ -56,7 +60,8 @@ BBS and HAL. Times are shown in 24-hour form.
 
 Managers see every option (a day and time) that **more than half of the pilots who responded**
 can make, and who those pilots are, then pick one. Options are grouped by day, best day first,
-each collapsed to one line until opened. They can also pick an option that isn't on
+each collapsed to one line until opened. Below them, managers see pilots' comments, newest first. Comments follow the same
+rules as answers: only invited pilots' count. They can also pick an option that isn't on
 that list. Times without hours go into calendars as all-day events; overnight times end the next
 morning.
 

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Call } from "../App";
 import { type Dashboard, type Schedule, slotsOn } from "../lib/api";
 import { bestTimes, type Candidate, tally } from "../lib/best";
-import { findSlot, formatDay, slotName } from "../lib/dates";
+import { findSlot, formatDay, slotName, when } from "../lib/dates";
 import { ScheduleForm } from "./ScheduleForm";
 import { Notice, useAction } from "./ui";
 
@@ -73,6 +73,8 @@ export function ManageControls({
       ) : (
         <p>{responses.length ? "No option works for more than half of them yet." : "Nobody has responded yet."}</p>
       )}
+
+      <Comments comments={schedule.comments ?? []} />
 
       <details>
         <summary>Pick a different option</summary>
@@ -194,6 +196,30 @@ export function DeleteButton({
       </button>
       {error && <Notice error>{error}</Notice>}
     </>
+  );
+}
+
+/** What pilots wrote for the creator and admins, newest first. */
+function Comments({ comments }: { comments: NonNullable<Schedule["comments"]> }) {
+  const newest = [...comments].sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  return (
+    <div className="comments">
+      <h4>Comments from pilots ({comments.length})</h4>
+      {newest.length ? (
+        <ul>
+          {newest.map((c) => (
+            <li key={c.id}>
+              <div className="comment-head">
+                <strong>{c.name}</strong> <span className="muted">{when(c.savedAt)}</span>
+              </div>
+              <p className="note">{c.comment}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No comments yet. Pilots can add one when they save their availability.</p>
+      )}
+    </div>
   );
 }
 
