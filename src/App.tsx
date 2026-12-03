@@ -5,6 +5,7 @@ import { Notice } from "./components/ui";
 import { API_URL, type Dashboard, type Operations, RequestError, request } from "./lib/api";
 import { hasPassed } from "./lib/dates";
 import { clearToken, finishSignIn, loadToken, logOutOfScul, SCUL, startSignIn, whoami } from "./lib/auth";
+import { forgetShared, sharedWindow } from "./lib/share";
 
 /** Runs an operation, then reloads the dashboard. */
 export type Call = <Op extends keyof Operations>(
@@ -87,7 +88,7 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
         <a href={SCUL}>
           <img src="/scul-logo.svg" alt="SCUL home" width={180} height={61} />
         </a>
-        <h1>Scheduler</h1>
+        <h1>Launch Window</h1>
       </header>
       <div className="layout">
         <aside className="side">
@@ -151,7 +152,11 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
   const [pilot, setPilot] = useState("1");
   return (
     <section>
-      <p>Sign in to see the schedulers you're invited to and say when you're free.</p>
+      <p>
+        {sharedWindow()
+          ? "Sign in to open the launch window that was shared with you."
+          : "Sign in to see the launch windows you're invited to and say when you're free."}
+      </p>
       <button type="button" className="primary" onClick={startSignIn}>
         Sign in with scul.org
       </button>
@@ -178,6 +183,24 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
 
 function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
   const [creating, setCreating] = useState(false);
+  // A shared link's launch window, opened once, now that the pilot is signed in.
+  // Whether it's missing is settled against the first dashboard, so deleting it later doesn't say so.
+  const [{ focus, missing }] = useState(() => {
+    const id = sharedWindow();
+    return { focus: id, missing: !!id && !dashboard.schedules.some((s) => s.id === id) };
+  });
+  useEffect(forgetShared, []);
+  // A deleted launch window's card goes away, so say so where focus can land.
+  const [deleted, setDeleted] = useState<{ title: string | undefined } | null>(null);
+  const deletedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => deletedRef.current?.focus(), [deleted]);
+  const tracked: Call = async (op, args) => {
+    const id = op === "delete" ? (args as { id: string }).id : null;
+    const title = dashboard.schedules.find((s) => s.id === id)?.title;
+    const result = await call(op, args);
+    if (op === "delete") setDeleted({ title });
+    return result;
+  };
   const open = dashboard.schedules.filter((s) => s.status === "open");
   // Picked times that have ended join done and cancelled ones, out of the way.
   const now = new Date();
@@ -186,20 +209,31 @@ function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
     (s) => s.status === "done" || s.status === "cancelled" || (s.status === "scheduled" && hasPassed(s, now)),
   );
   const cards = (list: Dashboard["schedules"]) =>
-    list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={call} />);
+    list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={tracked} focused={s.id === focus} />);
   return (
     <>
+      {deleted && (
+        <p ref={deletedRef} role="status" tabIndex={-1} className="notice">
+          {deleted.title ? `Deleted “${deleted.title}”.` : "Launch window deleted."}
+        </p>
+      )}
+      {missing && (
+        <Notice>
+          The launch window in that link wasn't found. It may have been deleted, or you may not be one of the pilots
+          picked to fill it out.
+        </Notice>
+      )}
       {dashboard.me.canCreate &&
         dashboard.roster &&
         (creating ? (
           <ScheduleForm roster={dashboard.roster} call={call} onDone={() => setCreating(false)} />
         ) : (
           <button type="button" className="primary" onClick={() => setCreating(true)}>
-            New scheduler
+            New launch window
           </button>
         ))}
       <section>
-        <h2>Open schedulers</h2>
+        <h2>Open launch windows</h2>
         {open.length ? cards(open) : <p className="muted">Nothing needs your availability right now.</p>}
       </section>
       {scheduled.length > 0 && (
@@ -209,9 +243,9 @@ function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
         </section>
       )}
       {past.length > 0 && (
-        <details className="past">
+        <details className="past" open={past.some((s) => s.id === focus) || undefined}>
           <summary>
-            <h2>Past schedulers ({past.length})</h2>
+            <h2>Past launch windows ({past.length})</h2>
           </summary>
           {cards(past)}
         </details>

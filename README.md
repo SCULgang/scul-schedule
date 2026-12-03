@@ -1,38 +1,53 @@
-# SCUL Schedule
+# SCUL Launch Window
 
-Finds a time for SCUL events, at [schedule.scul.org](https://schedule.scul.org).
+Finds a time for SCUL rides, meetings and other events, at
+[schedule.scul.org](https://schedule.scul.org). Each one is a **launch window**: a range of days
+and the times offered on them, which pilots say they can or can't make.
 
 Only scul.org's **Administrator**, **Operator**, **Pilot** and **Cadet** groups can use it; other
-groups, like Public and Xray, can't sign in. A box beside the schedules (above them on phones)
-has your name, Logout, and links to scul.org, your profile there, Mission Control, the BBS and HAL.
+groups, like Public and Xray, can't sign in. A box beside the launch windows (above them on
+phones) has your name, Logout, and links to scul.org, your profile there, Mission Control, the
+BBS and HAL. Times are shown in 24-hour form.
 
-- **Pilots** (any of those groups, Cadets included) sign in with scul.org, see the open schedules they can fill out, and mark each time
-  the schedule offers yes, maybe or no. They can clear a week or everything (after a
-  confirmation) before saving.
-  A scheduler they haven't answered yet starts filled in from their answers to the newest other
-  scheduler with answers for the same days and times. That's only a starting point: it isn't
-  saved, and nobody sees it, until they press save. The scheduler is marked "Not saved yet"
-  (as is any with changes that aren't saved), and the browser asks before leaving the page.
-- Schedulers start collapsed, with a badge saying whether they still need answers, have been
+- **Pilots** (any of those groups, Cadets included) sign in with scul.org, see the open launch
+  windows they can fill out, and mark each time offered yes, maybe or no. Toggles fill in yes
+  for every one of a time (every morning, say), or yes or no for everything, and pressing one
+  again takes those answers away. A tab on the side of each calendar row clears that week, and
+  pressing it again puts the answers back. Clear all asks first.
+  A launch window they haven't answered yet starts filled in from their answers to the newest
+  other launch window with answers for the same days and times. That's only a starting point: it
+  isn't saved, and nobody sees it, until they press save. The launch window is marked "Not saved
+  yet" (as is any with changes that aren't saved), and the browser asks before leaving the page.
+- Launch windows start collapsed, with a badge saying whether they still need answers, have been
   answered, have unsaved changes, or changed since you last saved. Once a picked time has ended
-  (in SCUL's time zone), the scheduler moves to the collapsed **Past schedulers** section, along
-  with ones marked done or cancelled.
+  (in SCUL's time zone), the launch window moves to the collapsed **Past launch windows**
+  section, along with ones marked done or cancelled.
+- **Share links:** every launch window has a **Copy share link** button in its header. The link
+  (`/?window=<id>`) opens that launch window, after signing in with scul.org if need be. Pilots
+  who can't see it, because they weren't picked to fill it out, are told so.
 - **Creators**, anyone in the Administrator, Operator or Pilot group (not Cadets), create
-  schedules and choose:
+  launch windows and choose:
+  - its name, and when the window opens and closes.
   - who can fill it out: **any pilot** (the default), or only the pilots they pick, listed by when
     they last flew. Pilots who aren't picked don't see it.
-  - the times offered each day: **the whole day** (the default), morning/day/night, or their own
-    list of up to 8, each with optional hours.
-  - days to leave out, or days that offer only some of the times.
-- **Managers**, a schedule's creator and every admin (scul.org's **Administrator** group), can edit
-  any of that while it's open, see who answered what, and pick a time. Admins see every schedule;
-  ones they can't fill out are marked "You're not taking part". When an edit changes the title,
-  note, dates or times, pilots who had already answered are told it changed since they saved,
-  and answers to times no longer offered are removed.
+  - the times offered each day: start from a quick-start preset, **all day** (the default) or
+    morning/day/night, then rename, add (up to 8) or remove times, each with optional hours. A
+    time that ends earlier in the day than it starts, like 22:00–04:00, can be marked
+    **overnight**: it ends the next day.
+  - days to leave out, or days that offer only some of the times. Weekdays and Weekends toggles
+    leave out or put back all of either at once.
+- **Managers**, a launch window's creator and every admin (scul.org's **Administrator** group),
+  can edit any of that while it's open, see who answered what, pick an option, and cancel or
+  **delete** it. Deleting works in any status and removes everyone's answers for good, after a
+  confirmation. Admins see every launch window; ones they can't fill out are marked "You're not
+  taking part". When an edit changes the name, note, dates or times, pilots who had already
+  answered are told it changed since they saved, and answers to times no longer offered are
+  removed.
 
-Managers see every time that **more than half of the pilots who responded** can make, and who
-those pilots are, then pick one. They can also pick a time that isn't on that list. Times without
-hours go into calendars as all-day events.
+Managers see every option (a day and time) that **more than half of the pilots who responded**
+can make, and who those pilots are, then pick one. They can also pick an option that isn't on
+that list. Times without hours go into calendars as all-day events; overnight times end the next
+morning.
 
 Yes and maybe both count as available, and are listed separately. Blank counts as unavailable.
 Other pilots see how many people can make a time, but only managers see who.
@@ -61,13 +76,13 @@ closed to Supabase's public roles.
 
 `scul.org/graphql/whoami` isn't signed, so anyone could fake its answer to the API. The site only
 uses it to end a session when a different pilot, or nobody, is logged in to scul.org. Changes to
-pilots and admins on scul.org reach the scheduler the next time anyone signs in here.
+pilots and admins on scul.org reach Launch Window the next time anyone signs in here.
 
 ### Logging out
 
 Logging out ends the session here, then sends the pilot to
 `scul.org/graphql/logout?app=schedule`. That logs them out of scul.org on every
-device and sends them back. Scheduler sessions on their other devices end the next time the site
+device and sends them back. Launch Window sessions on their other devices end the next time the site
 loads there, when it checks `whoami`.
 
 ## Development
@@ -79,7 +94,7 @@ npm run dev       # http://localhost:5173, in a second terminal
 ```
 
 Use "Sign in locally" with a pilot id: 1 is an Administrator, 2 an Operator, 3, 4 and 7 are in
-the Pilot group, 5 and 6 are Cadets, who can't create schedulers, and 8 is in the Public group,
+the Pilot group, 5 and 6 are Cadets, who can't create launch windows, and 8 is in the Public group,
 who can't sign in. This isn't in the built site.
 
 `npm test` covers Postgres. To cover MySQL 5.7 too, as CI does:
@@ -100,7 +115,7 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
    ```
 
    Never put the private key in this repository or Supabase.
-2. **Database:** use a Supabase project. For now the scheduler runs in Fuzz's personal project
+2. **Database:** use a Supabase project. For now Launch Window runs in Fuzz's personal project
    (`mtrokykyfwxpgxivxfvb`), which other apps of Fuzz's share, so only Fuzz can change its
    secrets, function or tables. Sharing is safe: every table here starts with `scheduler_`, and
    the function is called `api`. Run **all** of
@@ -167,7 +182,7 @@ The steps specific to scul.org's server are kept privately.
    This reads Supabase at a single point in time. It stops if any target table has rows, and
    saves either everything or nothing. Sessions aren't copied, so pilots sign in again.
 3. Set the `VITE_API_URL` repository variable to the new address, run the **CI** workflow, and
-   check some schedules.
+   check some launch windows.
 4. Leave Supabase read-only as a fallback, then delete it once you're happy. Going back means
    restoring the old address and turning off `READ_ONLY`. Anything saved to sculdb in the
    meantime won't be in Supabase.

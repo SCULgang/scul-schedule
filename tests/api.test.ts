@@ -236,7 +236,7 @@ describe.each(databases)("API on %s", (_name, open) => {
         const res = await api.post({ op: "signIn", assertion: await assertion({ sub }) });
         expect([res.status, (await res.json()).error], sub).toEqual([
           403,
-          "The scheduler is for SCUL's Administrator, Operator, Pilot and Cadet groups.",
+          "Launch Window is for SCUL's Administrator, Operator, Pilot and Cadet groups.",
         ]);
       }
       const names = (await api.call(admin, "dashboard", {})).roster?.map((p) => p.name);
@@ -276,6 +276,7 @@ describe.each(databases)("API on %s", (_name, open) => {
       ["pick", { id, day: "2026-12-05", slot: "day" }],
       ["reopen", { id }],
       ["finish", { id, status: "cancelled" }],
+      ["delete", { id }],
     ];
     for (const [op, args] of attempts) {
       expect((await api.post({ op, ...args }, ann)).status, op).toBe(403);
@@ -371,6 +372,11 @@ describe.each(databases)("API on %s", (_name, open) => {
       { slots: [{ id: "a", label: "x", start: "09:00", end: null }] },
       { slots: [{ id: "a", label: "x", start: "09:00", end: "08:00" }] },
       { slots: [{ id: "a", label: "x", start: "9am", end: "10am" }] },
+      // Overnight only for a time with hours that ends earlier in the day than it starts.
+      { slots: [{ id: "a", label: "x", start: "22:00", end: "23:00", overnight: true }] },
+      { slots: [{ id: "a", label: "x", start: "22:00", end: "22:00", overnight: true }] },
+      { slots: [{ id: "a", label: "x", start: null, end: null, overnight: true }] },
+      { slots: [{ id: "a", label: "x", start: "22:00", end: "04:00", overnight: "yes" }] },
       { slots: [...WHOLE_DAY, ...WHOLE_DAY] },
       { slots: [WHOLE_DAY[0], { ...WHOLE_DAY[0], id: "b", label: "ALL DAY" }] },
       { days: { "2026-12-05": ["noon"] } },
@@ -381,6 +387,20 @@ describe.each(databases)("API on %s", (_name, open) => {
       expect(res.status, JSON.stringify(change)).toBe(400);
     }
     expect((await api.post({ op: "toString" }, admin)).status).toBe(400);
+  });
+
+  it("stores overnight times, and only marks those that are", async () => {
+    const slots = [
+      { id: "late", label: "Late", start: "22:00", end: "04:00", overnight: true },
+      { id: "eve", label: "Evening", start: "18:00", end: "21:00", overnight: false },
+    ];
+    // overnight: false isn't in the type, but an older or careless client could send it.
+    const { id } = await api.call(admin, "create", { ...NEW, pilots: [ANN], slots: slots as never });
+    expect((await see(ann, id))?.slots).toEqual([
+      { id: "late", label: "Late", start: "22:00", end: "04:00", overnight: true },
+      { id: "eve", label: "Evening", start: "18:00", end: "21:00" },
+    ]);
+    await api.call(admin, "pick", { id, day: "2026-12-05", slot: "late" });
   });
 
   it("stores Unicode in titles and notes", async () => {
@@ -518,6 +538,37 @@ describe.each(databases)("API on %s", (_name, open) => {
     await expect(api.call(admin, "reopen", { id })).rejects.toThrow("409");
   });
 
+  it("lets its creator or an admin delete a schedule in any status, with everything in it", async () => {
+    const rows = async (id: string) => {
+      const count = async (table: "scheduler_answer" | "scheduler_response" | "scheduler_invitee") =>
+        (await database.db.selectFrom(table).select("pilot_id").where("schedule_id", "=", id).execute()).length;
+      return [await count("scheduler_answer"), await count("scheduler_response"), await count("scheduler_invitee")];
+    };
+
+    // The creator deletes an open one that has answers.
+    const { id: mine } = await api.call(bob, "create", { ...NEW, pilots: [ANN, BOB] });
+    await api.call(ann, "submit", { id: mine, availability: AVAILABILITY });
+    expect((await rows(mine)).every((n) => n > 0)).toBe(true);
+    expect((await api.post({ op: "delete", id: mine }, ann)).status).toBe(403);
+    await api.call(bob, "delete", { id: mine });
+    expect(await see(bob, mine)).toBeUndefined();
+    expect(await rows(mine)).toEqual([0, 0, 0]);
+    await expect(api.call(bob, "delete", { id: mine })).rejects.toThrow("404");
+
+    // An admin deletes someone else's, after it's done.
+    const { id: done } = await api.call(bob, "create", { ...NEW, pilots: [ANN] });
+    await api.call(bob, "pick", { id: done, day: "2026-12-05", slot: "day" });
+    await api.call(bob, "finish", { id: done, status: "done" });
+    await api.call(admin, "delete", { id: done });
+    expect(await see(bob, done)).toBeUndefined();
+
+    // And a cancelled one.
+    const cancelled = await create();
+    await api.call(admin, "finish", { id: cancelled, status: "cancelled" });
+    await api.call(admin, "delete", { id: cancelled });
+    expect(await see(admin, cancelled)).toBeUndefined();
+  });
+
   it("only refuses changes while read-only", async () => {
     const id = await create();
     api.options.readOnly = true;
@@ -525,6 +576,7 @@ describe.each(databases)("API on %s", (_name, open) => {
       expect(await see(ann, id)).toBeDefined();
       await expect(api.call(ann, "submit", { id, availability: AVAILABILITY })).rejects.toThrow("503");
       await expect(api.call(admin, "finish", { id, status: "cancelled" })).rejects.toThrow("503");
+      await expect(api.call(admin, "delete", { id })).rejects.toThrow("503");
     } finally {
       api.options.readOnly = false;
     }

@@ -15,6 +15,8 @@ export interface TimeSlot {
   /** Local (America/New_York) "HH:MM", or null for no particular time. Both or neither. */
   start: string | null;
   end: string | null;
+  /** Ends the next day, so end is earlier than start, as in 22:00–04:00. Left out when not. */
+  overnight?: true;
 }
 
 /** What a new schedule offers unless its creator says otherwise. */
@@ -122,6 +124,8 @@ export interface Operations {
   /** Undoes the picked date, so pilots can change their answers again. */
   reopen: { args: { id: string }; result: null };
   finish: { args: { id: string; status: "done" | "cancelled" }; result: null };
+  /** Deletes a schedule in any status, with its invitees and everyone's answers. */
+  delete: { args: { id: string }; result: null };
 }
 
 /** The time slots a schedule offers on one day. */

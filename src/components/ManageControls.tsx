@@ -6,7 +6,7 @@ import { findSlot, formatDay, slotName } from "../lib/dates";
 import { ScheduleForm } from "./ScheduleForm";
 import { Notice, useAction } from "./ui";
 
-/** For the schedule's creator and admins: pick a date, edit it, or close it. */
+/** For the schedule's creator and admins: pick an option, edit it, or close it. */
 export function ManageControls({
   schedule,
   roster,
@@ -34,10 +34,10 @@ export function ManageControls({
 
   return (
     <section className="admin">
-      <h4>Manage: times most respondents can make</h4>
+      <h4>Manage: options most respondents can make</h4>
       <p className="muted">
-        Times that more than half of the pilots who responded ({responses.length} so far) marked yes or maybe. Not
-        everyone has to be free. Picking a date stops answers changing.
+        Options that more than half of the pilots who responded ({responses.length} so far) marked yes or maybe. Not
+        everyone has to be free. Picking an option stops answers changing.
       </p>
       {best.length ? (
         <ul className="candidates">
@@ -45,17 +45,17 @@ export function ManageControls({
             <li key={`${c.day}-${c.slot}`} className={isChosen(c) ? "chosen" : ""}>
               <Who schedule={schedule} candidate={c} total={responses.length} />
               <button type="button" disabled={busy || isChosen(c)} onClick={() => pick(c)}>
-                {isChosen(c) ? "Picked" : "Pick this date"}
+                {isChosen(c) ? "Picked" : "Pick this option"}
               </button>
             </li>
           ))}
         </ul>
       ) : (
-        <p>{responses.length ? "No time works for more than half of them yet." : "Nobody has responded yet."}</p>
+        <p>{responses.length ? "No option works for more than half of them yet." : "Nobody has responded yet."}</p>
       )}
 
       <details>
-        <summary>Pick a different time</summary>
+        <summary>Pick a different option</summary>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -85,13 +85,13 @@ export function ManageControls({
               </select>
             </label>
             <button type="submit" disabled={busy || !slot}>
-              Pick this date
+              Pick this option
             </button>
           </div>
           {slot ? (
             <Who schedule={schedule} candidate={tally(responses, day, slot)} total={responses.length} />
           ) : (
-            <p className="muted">This scheduler leaves that day out.</p>
+            <p className="muted">This launch window leaves that day out.</p>
           )}
         </form>
       </details>
@@ -103,7 +103,7 @@ export function ManageControls({
         ) : (
           <div>
             <button type="button" onClick={() => setEditing(true)}>
-              Edit scheduler
+              Edit launch window
             </button>
           </div>
         ))}
@@ -115,7 +115,7 @@ export function ManageControls({
               Mark done
             </button>
             <button type="button" disabled={busy} onClick={() => run(() => call("reopen", { id }))}>
-              Undo date and reopen
+              Undo pick and reopen
             </button>
           </>
         )}
@@ -128,11 +128,52 @@ export function ManageControls({
             }
           }}
         >
-          Cancel scheduler
+          Cancel launch window
         </button>
+        <DeleteButton schedule={schedule} call={call} action={{ busy, run }} />
       </div>
       {error && <Notice error>{error}</Notice>}
     </section>
+  );
+}
+
+/**
+ * For the schedule's creator and admins: deletes it for good, whatever its status. Pass the other
+ * controls' action to share their busy flag and error, so a delete can't race a pick or cancel.
+ */
+export function DeleteButton({
+  schedule,
+  call,
+  action,
+}: {
+  schedule: Schedule;
+  call: Call;
+  action?: Pick<ReturnType<typeof useAction>, "busy" | "run">;
+}) {
+  const own = useAction();
+  const { busy, run } = action ?? own;
+  const error = action ? null : own.error;
+  // Says "Deleting…" only for a delete, not while another shared action runs.
+  const [deleting, setDeleting] = useState(false);
+  const answers = schedule.responses?.length ?? schedule.respondents.length;
+  return (
+    <>
+      <button
+        type="button"
+        className="danger"
+        disabled={busy}
+        onClick={() => {
+          const lost = answers ? ` and the answers from ${answers} pilot${answers === 1 ? "" : "s"}` : "";
+          if (confirm(`Delete “${schedule.title}”${lost} for everyone? This can't be undone.`)) {
+            setDeleting(true);
+            void run(() => call("delete", { id: schedule.id })).finally(() => setDeleting(false));
+          }
+        }}
+      >
+        {deleting ? "Deleting…" : "Delete launch window"}
+      </button>
+      {error && <Notice error>{error}</Notice>}
+    </>
   );
 }
 

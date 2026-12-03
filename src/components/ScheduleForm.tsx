@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Call } from "../App";
 import {
   type Dashboard,
@@ -16,7 +16,7 @@ import {
   WHOLE_DAY,
 } from "../lib/api";
 import { offeredOnly } from "../lib/best";
-import { addDays, daysBetween, formatDay, monthsBetween, today } from "../lib/dates";
+import { addDays, daysBetween, formatDay, monthsBetween, slotHours, today } from "../lib/dates";
 import { abbreviations, WEEKDAYS } from "./AvailabilityPicker";
 import { PilotPicker } from "./PilotPicker";
 import { Notice, useAction } from "./ui";
@@ -105,7 +105,7 @@ export function ScheduleForm({
           !confirm(
             `This removes answers from ${losing.length} pilot${losing.length === 1 ? "" : "s"} (${losing
               .map((r) => r.name)
-              .join(", ")}) for times the schedule will no longer offer. Save anyway?`,
+              .join(", ")}) for times the launch window will no longer offer. Save anyway?`,
           )
         ) {
           return;
@@ -114,10 +114,16 @@ export function ScheduleForm({
         if (ok) onDone();
       }}
     >
-      {schedule ? <h4>Edit scheduler</h4> : <h2>New scheduler</h2>}
+      {schedule ? <h4>Edit launch window</h4> : <h2>New launch window</h2>}
       <label>
-        What's it for?
-        <input required maxLength={MAX_TITLE} value={title} onChange={(e) => set({ title: e.target.value })} />
+        Launch window name
+        <input
+          required
+          maxLength={MAX_TITLE}
+          placeholder="e.g. Winter night ride, or Pilots' meeting"
+          value={title}
+          onChange={(e) => set({ title: e.target.value })}
+        />
       </label>
       <label>
         Note for pilots (optional)
@@ -125,11 +131,11 @@ export function ScheduleForm({
       </label>
       <div className="row">
         <label>
-          First day
+          Window opens
           <input type="date" required value={start} onChange={(e) => set({ start: e.target.value })} />
         </label>
         <label>
-          Last day
+          Window closes
           <input
             type="date"
             required
@@ -181,7 +187,7 @@ export function ScheduleForm({
         {validDates ? (
           <DayEditor start={start} end={end} slots={slots} days={days} onChange={(d) => set({ days: d })} />
         ) : (
-          <p className="muted">Choose the first and last day first.</p>
+          <p className="muted">Choose when the window opens and closes first.</p>
         )}
       </fieldset>
 
@@ -197,7 +203,7 @@ export function ScheduleForm({
           className="primary"
           disabled={busy || !offeredDays || (audience === "selected" && !pilots.length)}
         >
-          {busy ? "Saving…" : schedule ? "Save changes" : "Create scheduler"}
+          {busy ? "Saving…" : schedule ? "Save changes" : "Create launch window"}
         </button>
         <button type="button" onClick={onDone}>
           {schedule ? "Cancel" : "Close"}
@@ -208,73 +214,164 @@ export function ScheduleForm({
   );
 }
 
-/** The times offered on each day: one or more, each with a name and optional hours. */
+const PRESETS = [
+  { name: "All day", detail: "One time, no hours", slots: WHOLE_DAY },
+  { name: "Morning · Day · Night", detail: THREE_PARTS.map(slotHours).join(" · "), slots: THREE_PARTS },
+];
+
+/** Whether a time's end is earlier in the day than its start, as an overnight time's is. */
+const crossesMidnight = (slot: TimeSlot) => !!slot.start && !!slot.end && slot.end < slot.start;
+/** A time that ends before it starts but isn't marked overnight, so can't be saved as it is. */
+const overnightMissing = (slot: TimeSlot) => crossesMidnight(slot) && !slot.overnight;
+const overnightProblem = (slot: TimeSlot) =>
+  `${slot.label || "This time"} ends at ${slot.end}, before it starts at ${slot.start}. If it runs past midnight ` +
+  `into the next day, tick “Runs overnight”. Otherwise, change the hours.`;
+const ONLY_TIME = "A launch window needs at least one time";
+
+/** The times offered on each day: a preset to start from, then every time can be edited. */
 function SlotEditor({ slots, onChange }: { slots: TimeSlot[]; onChange: (slots: TimeSlot[]) => void }) {
-  const change = (id: string, edit: Partial<TimeSlot>) => onChange(slots.map((s) => (s.id === id ? { ...s, ...edit } : s)));
-  const same = (preset: TimeSlot[]) => JSON.stringify(preset) === JSON.stringify(slots);
+  // Ties hints to their fields when more than one form is open.
+  const uid = useId();
+  const change = (id: string, edit: Partial<TimeSlot>) =>
+    onChange(
+      slots.map((s) => {
+        if (s.id !== id) return s;
+        const { overnight, ...next } = { ...s, ...edit };
+        // Only a time that ends earlier in the day than it starts can be overnight.
+        return overnight && crossesMidnight(next) ? { ...next, overnight } : next;
+      }),
+    );
+  const current = PRESETS.find((p) => JSON.stringify(p.slots) === JSON.stringify(slots));
+  const applyPreset = (preset: (typeof PRESETS)[number]) => {
+    if (preset === current) return;
+    if (!current && !confirm(`Replace your ${slots.length === 1 ? "time" : `${slots.length} times`} with "${preset.name}"?`)) {
+      return;
+    }
+    onChange(preset.slots);
+  };
   return (
-    <fieldset>
+    <fieldset className="times">
       <legend>Times offered each day</legend>
-      <div className="row">
-        <button type="button" aria-pressed={same(WHOLE_DAY)} onClick={() => onChange(WHOLE_DAY)}>
-          The whole day
-        </button>
-        <button type="button" aria-pressed={same(THREE_PARTS)} onClick={() => onChange(THREE_PARTS)}>
-          Morning, day and night
-        </button>
-      </div>
-      <ol className="slots">
-        {slots.map((slot) => (
-          <li key={slot.id} className="row">
-            <label>
-              Name
-              <input
-                required
-                maxLength={MAX_SLOT_LABEL}
-                value={slot.label}
-                onChange={(e) => change(slot.id, { label: e.target.value })}
-              />
-            </label>
-            <label>
-              From (optional)
-              <input
-                type="time"
-                value={slot.start ?? ""}
-                required={!!slot.end}
-                onChange={(e) => change(slot.id, { start: e.target.value || null })}
-              />
-            </label>
-            <label>
-              To
-              <input
-                type="time"
-                value={slot.end ?? ""}
-                required={!!slot.start}
-                min={slot.start ?? undefined}
-                onChange={(e) => change(slot.id, { end: e.target.value || null })}
-              />
-            </label>
-            {slots.length > 1 && (
-              <button type="button" className="link" onClick={() => onChange(slots.filter((s) => s.id !== slot.id))}>
-                Remove<span className="sr-only"> {slot.label}</span>
-              </button>
-            )}
-          </li>
+      <p className="step">Quick start</p>
+      <div className="presets">
+        {PRESETS.map((preset) => (
+          <button
+            key={preset.name}
+            type="button"
+            className="preset"
+            aria-pressed={preset === current}
+            onClick={() => applyPreset(preset)}
+          >
+            <strong>{preset.name}</strong>
+            <span>{preset.detail}</span>
+          </button>
         ))}
-      </ol>
-      {slots.length < MAX_SLOTS && (
+      </div>
+
+      <p className="step">
+        Your times <span className={`badge ${current ? "filled" : "changed"}`}>{current ? current.name : "Custom"}</span>
+      </p>
+      <p className="muted">
+        Edit anything below: rename a time, give it hours, or add up to {MAX_SLOTS}. Times without hours go in calendars
+        as all-day events.
+      </p>
+      <div className="slot-table">
+        <div className="slot-head" aria-hidden="true">
+          <span>Name</span>
+          <span>From (optional)</span>
+          <span>To</span>
+        </div>
+        <ol className="slots">
+          {slots.map((slot, i) => (
+            <li key={slot.id}>
+              <label className="slot-name">
+                <span className="field-label">Name</span>
+                <input
+                  required
+                  maxLength={MAX_SLOT_LABEL}
+                  placeholder={`Time ${i + 1}`}
+                  value={slot.label}
+                  onChange={(e) => change(slot.id, { label: e.target.value })}
+                />
+              </label>
+              <label>
+                <span className="field-label">From (optional)</span>
+                <input
+                  type="time"
+                  value={slot.start ?? ""}
+                  required={!!slot.end}
+                  onChange={(e) => change(slot.id, { start: e.target.value || null })}
+                />
+              </label>
+              <label>
+                <span className="field-label">To</span>
+                <input
+                  type="time"
+                  value={slot.end ?? ""}
+                  required={!!slot.start}
+                  // Not min: the browser's "must be later" wouldn't mention overnight times.
+                  ref={(input) => input?.setCustomValidity(overnightMissing(slot) ? overnightProblem(slot) : "")}
+                  aria-describedby={crossesMidnight(slot) ? `${uid}-overnight-${slot.id}` : undefined}
+                  onChange={(e) => change(slot.id, { end: e.target.value || null })}
+                />
+              </label>
+              {/* aria-disabled, not disabled, so keyboard users can still reach it and hear why. */}
+              <button
+                type="button"
+                className="remove"
+                aria-disabled={slots.length === 1}
+                title={slots.length === 1 ? ONLY_TIME : `Remove ${slot.label || "this time"}`}
+                aria-label={`Remove ${slot.label || `time ${i + 1}`}${slots.length === 1 ? `. ${ONLY_TIME}` : ""}`}
+                onClick={() => slots.length > 1 && onChange(slots.filter((s) => s.id !== slot.id))}
+              >
+                ✕
+              </button>
+              {crossesMidnight(slot) && (
+                <div className={`overnight${slot.overnight ? "" : " warn"}`}>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={!!slot.overnight}
+                      aria-describedby={`${uid}-overnight-${slot.id}`}
+                      onChange={(e) => change(slot.id, { overnight: e.target.checked || undefined })}
+                    />
+                    Runs overnight, past midnight
+                  </label>
+                  <p id={`${uid}-overnight-${slot.id}`} className="hint">
+                    {slot.overnight ? (
+                      <>
+                        On each day offered, this time starts at {slot.start} and ends at {slot.end} the next day.
+                        Pilots see it as “{slotHours(slot)}”, and calendar events end the next day.
+                      </>
+                    ) : (
+                      <>
+                        <span aria-hidden="true">⚠ </span>
+                        {overnightProblem(slot)}
+                      </>
+                    )}
+                  </p>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
         <button
           type="button"
-          className="link"
+          className="add"
+          disabled={slots.length >= MAX_SLOTS}
           onClick={() => onChange([...slots, { id: newSlotId(slots), label: "", start: null, end: null }])}
         >
-          Add a time
+          + Add a time
         </button>
-      )}
-      <p className="muted">Times without hours, like the whole day, go in calendars as all-day events.</p>
+      </div>
     </fieldset>
   );
 }
+
+const DAY_GROUPS = [
+  { name: "Weekdays", match: (weekday: number) => weekday > 0 && weekday < 6 },
+  { name: "Weekends", match: (weekday: number) => weekday === 0 || weekday === 6 },
+];
 
 /** A calendar for leaving out whole days, or some times on particular days. */
 function DayEditor({
@@ -294,26 +391,40 @@ function DayEditor({
   const short = abbreviations(slots);
   const offered = (day: string) => days[day] ?? ids;
   const update = (day: string, only: string[]) => onChange(tidy({ ...days, [day]: only }, slots, start, end));
-  const leaveOut = (match: (weekday: number) => boolean) => {
+  const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+  const groups = DAY_GROUPS.map((group) => {
+    const inGroup = daysBetween(start, end).filter((day) => group.match(weekday(day)));
+    const none = inGroup.every((day) => !offered(day).length);
+    const all = inGroup.every((day) => offered(day).length === ids.length);
+    return { ...group, inGroup, state: all ? "on" : none ? "off" : "some" } as const;
+  }).filter((g) => g.inGroup.length);
+  // A group with nothing offered comes back with every time; otherwise the whole group is left out.
+  const toggle = (group: (typeof groups)[number]) => {
     const next = { ...days };
-    for (const day of daysBetween(start, end)) if (match(new Date(`${day}T00:00:00Z`).getUTCDay())) next[day] = [];
+    for (const day of group.inGroup) next[day] = group.state === "off" ? ids : [];
     onChange(tidy(next, slots, start, end));
   };
 
   return (
     <>
+      <div className="row day-toggles">
+        {groups.map((group) => (
+          <button
+            key={group.name}
+            type="button"
+            className={`toggle ${group.state}`}
+            aria-pressed={group.state === "on" ? true : group.state === "off" ? false : "mixed"}
+            onClick={() => toggle(group)}
+          >
+            <span aria-hidden="true">{group.state === "on" ? "✓" : group.state === "off" ? "✕" : "–"}</span>{" "}
+            {group.name}
+          </button>
+        ))}
+      </div>
       <p className="muted">
         Press a day to leave it out or put it back.
         {slots.length > 1 && " Press a time on a day to offer or remove just that time."}
       </p>
-      <div className="row">
-        <button type="button" className="link" onClick={() => leaveOut((d) => d === 0 || d === 6)}>
-          Leave out weekends
-        </button>
-        <button type="button" className="link" onClick={() => leaveOut((d) => d > 0 && d < 6)}>
-          Leave out weekdays
-        </button>
-      </div>
       <div className="months">
         {monthsBetween(start, end).map((month) => (
           <div key={month.key} className="month">
