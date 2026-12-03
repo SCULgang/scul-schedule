@@ -130,16 +130,31 @@ export function ManageControls({
         >
           Cancel launch window
         </button>
-        <DeleteButton schedule={schedule} call={call} />
+        <DeleteButton schedule={schedule} call={call} action={{ busy, run }} />
       </div>
       {error && <Notice error>{error}</Notice>}
     </section>
   );
 }
 
-/** For the schedule's creator and admins: deletes it for good, whatever its status. */
-export function DeleteButton({ schedule, call }: { schedule: Schedule; call: Call }) {
-  const { busy, error, run } = useAction();
+/**
+ * For the schedule's creator and admins: deletes it for good, whatever its status. Pass the other
+ * controls' action to share their busy flag and error, so a delete can't race a pick or cancel.
+ */
+export function DeleteButton({
+  schedule,
+  call,
+  action,
+}: {
+  schedule: Schedule;
+  call: Call;
+  action?: Pick<ReturnType<typeof useAction>, "busy" | "run">;
+}) {
+  const own = useAction();
+  const { busy, run } = action ?? own;
+  const error = action ? null : own.error;
+  // Says "Deleting…" only for a delete, not while another shared action runs.
+  const [deleting, setDeleting] = useState(false);
   const answers = schedule.responses?.length ?? schedule.respondents.length;
   return (
     <>
@@ -150,11 +165,12 @@ export function DeleteButton({ schedule, call }: { schedule: Schedule; call: Cal
         onClick={() => {
           const lost = answers ? ` and the answers from ${answers} pilot${answers === 1 ? "" : "s"}` : "";
           if (confirm(`Delete “${schedule.title}”${lost} for everyone? This can't be undone.`)) {
-            void run(() => call("delete", { id: schedule.id }));
+            setDeleting(true);
+            void run(() => call("delete", { id: schedule.id })).finally(() => setDeleting(false));
           }
         }}
       >
-        {busy ? "Deleting…" : "Delete launch window"}
+        {deleting ? "Deleting…" : "Delete launch window"}
       </button>
       {error && <Notice error>{error}</Notice>}
     </>

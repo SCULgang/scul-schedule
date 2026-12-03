@@ -236,7 +236,7 @@ describe.each(databases)("API on %s", (_name, open) => {
         const res = await api.post({ op: "signIn", assertion: await assertion({ sub }) });
         expect([res.status, (await res.json()).error], sub).toEqual([
           403,
-          "The scheduler is for SCUL's Administrator, Operator, Pilot and Cadet groups.",
+          "Launch Window is for SCUL's Administrator, Operator, Pilot and Cadet groups.",
         ]);
       }
       const names = (await api.call(admin, "dashboard", {})).roster?.map((p) => p.name);

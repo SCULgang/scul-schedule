@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type Answer, type Availability, type Schedule, slotsOn, type TimeSlot } from "../lib/api";
+import { offeredOnly } from "../lib/best";
 import { daysBetween, formatDay, monthsBetween, slotHours, slotName, today } from "../lib/dates";
 
 const NEXT: Record<Answer | "none", Answer | undefined> = { none: "yes", yes: "maybe", maybe: "no", no: undefined };
@@ -156,13 +157,13 @@ export function AvailabilityPicker({
       <button
         type="button"
         className={`week-toggle${canUndo ? " undo" : ""}`}
-        aria-pressed={canUndo}
         disabled={!answered && !canUndo}
         title={canUndo ? `Put back your answers for ${name}` : `Clear your answers for ${name}`}
         aria-label={canUndo ? `Undo clearing ${name}` : `Clear ${name}`}
         onClick={() => {
           if (canUndo) {
-            onChange({ ...value, ...saved });
+            // Only times still offered: the launch window may have been edited since.
+            onChange({ ...value, ...offeredOnly(schedule, saved) });
             setCleared(({ [key]: _, ...rest }) => rest);
             setAnnouncement(`Answers for ${name} put back`);
           } else {
@@ -224,53 +225,56 @@ export function AvailabilityPicker({
                   {name}
                 </div>
               ))}
-              {month.days.map((day, i) => {
-                const inside = day >= schedule.start && day <= schedule.end;
-                const offered = inside ? slotsOn(schedule, day) : [];
-                const left = inside && !offered.length;
-                return (
-                  <div
-                    key={day}
-                    className={`day${inside ? "" : " outside"}${left ? " left-out" : ""}${day === now ? " today" : ""}`}
-                    // Placed by row and column, so each row's week toggle can sit at its end.
-                    style={{ gridColumn: ((month.blanks + i) % 7) + 1, gridRow: Math.floor((month.blanks + i) / 7) + 2 }}
-                    title={left ? "Not offered" : undefined}
-                  >
-                    <span>
-                      {Number(day.slice(8))}
-                      {left && <span className="sr-only"> (not offered)</span>}
-                    </span>
-                    {offered.map((slot) => {
-                      const answer = value[day]?.[slot.id];
-                      const { yes = 0, maybe = 0 } = schedule.others[day]?.[slot.id] ?? {};
-                      const mine = answer ? MEANING[answer] : "no answer";
-                      const others = yes || maybe ? `. Others: ${yes} yes, ${maybe} maybe` : "";
-                      return (
-                        <button
-                          key={slot.id}
-                          type="button"
-                          aria-disabled={disabled}
-                          className={`slot ${answer ?? ""}`}
-                          title={slotName(slot)}
-                          aria-label={`${formatDay(day)}, ${slot.label}: ${mine}${others}`}
-                          onClick={() => !disabled && cycle(day, slot)}
-                        >
-                          <span>
-                            {short[slot.id]} {answer && SYMBOL[answer]}
-                          </span>
-                          {yes + maybe > 0 && <small>{yes + maybe}</small>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-              {!disabled &&
-                rows(month).map((row, r) => (
-                  <div key={row[0]} className="week-side" style={{ gridColumn: 8, gridRow: r + 2 }}>
+              {/* Each row's days, then its week toggle, so focus moves through them in the order they're seen. */}
+              {rows(month).flatMap((row, r) => [
+                ...row.map((day) => {
+                  const i = month.days.indexOf(day);
+                  const inside = day >= schedule.start && day <= schedule.end;
+                  const offered = inside ? slotsOn(schedule, day) : [];
+                  const left = inside && !offered.length;
+                  return (
+                    <div
+                      key={day}
+                      className={`day${inside ? "" : " outside"}${left ? " left-out" : ""}${day === now ? " today" : ""}`}
+                      // Placed by row and column, so each row's week toggle can sit at its end.
+                      style={{ gridColumn: ((month.blanks + i) % 7) + 1, gridRow: Math.floor((month.blanks + i) / 7) + 2 }}
+                      title={left ? "Not offered" : undefined}
+                    >
+                      <span>
+                        {Number(day.slice(8))}
+                        {left && <span className="sr-only"> (not offered)</span>}
+                      </span>
+                      {offered.map((slot) => {
+                        const answer = value[day]?.[slot.id];
+                        const { yes = 0, maybe = 0 } = schedule.others[day]?.[slot.id] ?? {};
+                        const mine = answer ? MEANING[answer] : "no answer";
+                        const others = yes || maybe ? `. Others: ${yes} yes, ${maybe} maybe` : "";
+                        return (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            aria-disabled={disabled}
+                            className={`slot ${answer ?? ""}`}
+                            title={slotName(slot)}
+                            aria-label={`${formatDay(day)}, ${slot.label}: ${mine}${others}`}
+                            onClick={() => !disabled && cycle(day, slot)}
+                          >
+                            <span>
+                              {short[slot.id]} {answer && SYMBOL[answer]}
+                            </span>
+                            {yes + maybe > 0 && <small>{yes + maybe}</small>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                }),
+                !disabled && (
+                  <div key={`week-${row[0]}`} className="week-side" style={{ gridColumn: 8, gridRow: r + 2 }}>
                     {weekToggle(row)}
                   </div>
-                ))}
+                ),
+              ])}
             </div>
           </div>
         ))}

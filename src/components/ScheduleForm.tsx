@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Call } from "../App";
 import {
   type Dashboard,
@@ -221,9 +221,17 @@ const PRESETS = [
 
 /** Whether a time's end is earlier in the day than its start, as an overnight time's is. */
 const crossesMidnight = (slot: TimeSlot) => !!slot.start && !!slot.end && slot.end < slot.start;
+/** A time that ends before it starts but isn't marked overnight, so can't be saved as it is. */
+const overnightMissing = (slot: TimeSlot) => crossesMidnight(slot) && !slot.overnight;
+const overnightProblem = (slot: TimeSlot) =>
+  `${slot.label || "This time"} ends at ${slot.end}, before it starts at ${slot.start}. If it runs past midnight ` +
+  `into the next day, tick “Runs overnight”. Otherwise, change the hours.`;
+const ONLY_TIME = "A launch window needs at least one time";
 
 /** The times offered on each day: a preset to start from, then every time can be edited. */
 function SlotEditor({ slots, onChange }: { slots: TimeSlot[]; onChange: (slots: TimeSlot[]) => void }) {
+  // Ties hints to their fields when more than one form is open.
+  const uid = useId();
   const change = (id: string, edit: Partial<TimeSlot>) =>
     onChange(
       slots.map((s) => {
@@ -234,7 +242,7 @@ function SlotEditor({ slots, onChange }: { slots: TimeSlot[]; onChange: (slots: 
       }),
     );
   const current = PRESETS.find((p) => JSON.stringify(p.slots) === JSON.stringify(slots));
-  const usePreset = (preset: (typeof PRESETS)[number]) => {
+  const applyPreset = (preset: (typeof PRESETS)[number]) => {
     if (preset === current) return;
     if (!current && !confirm(`Replace your ${slots.length === 1 ? "time" : `${slots.length} times`} with "${preset.name}"?`)) {
       return;
@@ -252,7 +260,7 @@ function SlotEditor({ slots, onChange }: { slots: TimeSlot[]; onChange: (slots: 
             type="button"
             className="preset"
             aria-pressed={preset === current}
-            onClick={() => usePreset(preset)}
+            onClick={() => applyPreset(preset)}
           >
             <strong>{preset.name}</strong>
             <span>{preset.detail}</span>
@@ -301,29 +309,48 @@ function SlotEditor({ slots, onChange }: { slots: TimeSlot[]; onChange: (slots: 
                   type="time"
                   value={slot.end ?? ""}
                   required={!!slot.start}
-                  min={slot.overnight ? undefined : (slot.start ?? undefined)}
+                  // Not min: the browser's "must be later" wouldn't mention overnight times.
+                  ref={(input) => input?.setCustomValidity(overnightMissing(slot) ? overnightProblem(slot) : "")}
+                  aria-describedby={crossesMidnight(slot) ? `${uid}-overnight-${slot.id}` : undefined}
                   onChange={(e) => change(slot.id, { end: e.target.value || null })}
                 />
               </label>
+              {/* aria-disabled, not disabled, so keyboard users can still reach it and hear why. */}
               <button
                 type="button"
                 className="remove"
-                disabled={slots.length === 1}
-                title={slots.length === 1 ? "A launch window needs at least one time" : `Remove ${slot.label || "this time"}`}
-                aria-label={`Remove ${slot.label || `time ${i + 1}`}`}
-                onClick={() => onChange(slots.filter((s) => s.id !== slot.id))}
+                aria-disabled={slots.length === 1}
+                title={slots.length === 1 ? ONLY_TIME : `Remove ${slot.label || "this time"}`}
+                aria-label={`Remove ${slot.label || `time ${i + 1}`}${slots.length === 1 ? `. ${ONLY_TIME}` : ""}`}
+                onClick={() => slots.length > 1 && onChange(slots.filter((s) => s.id !== slot.id))}
               >
                 ✕
               </button>
               {crossesMidnight(slot) && (
-                <label className={`check overnight${slot.overnight ? "" : " warn"}`}>
-                  <input
-                    type="checkbox"
-                    checked={!!slot.overnight}
-                    onChange={(e) => change(slot.id, { overnight: e.target.checked || undefined })}
-                  />
-                  Overnight: ends at {slot.end} the next day
-                </label>
+                <div className={`overnight${slot.overnight ? "" : " warn"}`}>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={!!slot.overnight}
+                      aria-describedby={`${uid}-overnight-${slot.id}`}
+                      onChange={(e) => change(slot.id, { overnight: e.target.checked || undefined })}
+                    />
+                    Runs overnight, past midnight
+                  </label>
+                  <p id={`${uid}-overnight-${slot.id}`} className="hint">
+                    {slot.overnight ? (
+                      <>
+                        On each day offered, this time starts at {slot.start} and ends at {slot.end} the next day.
+                        Pilots see it as “{slotHours(slot)}”, and calendar events end the next day.
+                      </>
+                    ) : (
+                      <>
+                        <span aria-hidden="true">⚠ </span>
+                        {overnightProblem(slot)}
+                      </>
+                    )}
+                  </p>
+                </div>
               )}
             </li>
           ))}
@@ -391,9 +418,6 @@ function DayEditor({
           >
             <span aria-hidden="true">{group.state === "on" ? "✓" : group.state === "off" ? "✕" : "–"}</span>{" "}
             {group.name}
-            <span className="sr-only">
-              : {group.state === "on" ? "offered" : group.state === "off" ? "left out" : "partly offered"}
-            </span>
           </button>
         ))}
       </div>

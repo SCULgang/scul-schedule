@@ -54,7 +54,11 @@ export function ScheduleCard({
   const { chosen, invitees, respondents } = schedule;
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (focused) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!focused) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ref.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    // Keyboard and screen reader users start here too, not at the top of the page.
+    ref.current?.querySelector("summary")?.focus({ preventScroll: true });
   }, [focused]);
   const waiting = invitees?.filter((p) => !p.responded) ?? [];
   const active = schedule.status === "open" || schedule.status === "scheduled";
@@ -62,66 +66,74 @@ export function ScheduleCard({
   const [unsaved, setUnsaved] = useState(false);
   const badge = standing(schedule, unsaved);
   return (
-    // Starts closed, unless a share link opened it: the badges say which need you.
-    <details ref={ref} open={focused || undefined} className={`card${badge ? ` ${badge.key}` : ""}${focused ? " focused" : ""}`}>
-      <summary>
-        <h3>{schedule.title}</h3>
-        <span className="muted">
-          {schedule.status === "cancelled"
-            ? "Cancelled"
-            : chosen
-              ? `${formatDay(chosen.day)}, ${findSlot(schedule, chosen.slot).label.toLowerCase()}`
-              : `${formatDay(schedule.start)} – ${formatDay(schedule.end)}`}
-        </span>
-        {badge && <span className={`badge ${badge.key}`}>{badge.label}</span>}
-        <ShareButton id={schedule.id} />
-      </summary>
-      <p className="muted">
-        Created by {schedule.createdBy.id === dashboard.me.id ? "you" : schedule.createdBy.name}
-        {schedule.editedAt && <>, last changed {when(schedule.editedAt)}</>}.{" "}
-        {schedule.audience === "all" ? "Any pilot can fill it out." : `${invitees?.length ?? 0} pilot${invitees?.length === 1 ? "" : "s"} can fill it out.`}
-      </p>
-      {schedule.note && <p className="note">{schedule.note}</p>}
+    // The share button sits beside the summary, not in it: a summary is a button, and one
+    // inside it is lost to screen readers.
+    <div className="card-shell">
+      <ShareButton id={schedule.id} title={schedule.title} />
+      {/* Starts closed, unless a share link opened it: the badges say which need you. */}
+      <details
+        ref={ref}
+        open={focused || undefined}
+        className={`card${badge ? ` ${badge.key}` : ""}${focused ? " focused" : ""}`}
+      >
+        <summary>
+          <h3>{schedule.title}</h3>
+          <span className="muted">
+            {schedule.status === "cancelled"
+              ? "Cancelled"
+              : chosen
+                ? `${formatDay(chosen.day)}, ${findSlot(schedule, chosen.slot).label.toLowerCase()}`
+                : `${formatDay(schedule.start)} – ${formatDay(schedule.end)}`}
+          </span>
+          {badge && <span className={`badge ${badge.key}`}>{badge.label}</span>}
+        </summary>
+        <p className="muted">
+          Created by {schedule.createdBy.id === dashboard.me.id ? "you" : schedule.createdBy.name}
+          {schedule.editedAt && <>, last changed {when(schedule.editedAt)}</>}.{" "}
+          {schedule.audience === "all" ? "Any pilot can fill it out." : `${invitees?.length ?? 0} pilot${invitees?.length === 1 ? "" : "s"} can fill it out.`}
+        </p>
+        {schedule.note && <p className="note">{schedule.note}</p>}
 
-      {schedule.status === "scheduled" && chosen && (
-        <div className="picked">
-          <strong>
-            {formatDay(chosen.day)} · {slotName(findSlot(schedule, chosen.slot))}
-          </strong>
-          <div className="row">
-            <a href={googleCalendarLink(schedule)} target="_blank" rel="noreferrer">
-              Add to Google Calendar<span className="sr-only"> (opens in a new tab)</span>
-            </a>
-            <button type="button" className="link" onClick={() => downloadIcs(schedule)}>
-              Download .ics
-            </button>
+        {schedule.status === "scheduled" && chosen && (
+          <div className="picked">
+            <strong>
+              {formatDay(chosen.day)} · {slotName(findSlot(schedule, chosen.slot))}
+            </strong>
+            <div className="row">
+              <a href={googleCalendarLink(schedule)} target="_blank" rel="noreferrer">
+                Add to Google Calendar<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <button type="button" className="link" onClick={() => downloadIcs(schedule)}>
+                Download .ics
+              </button>
+            </div>
           </div>
-        </div>
-      )}
-
-      <p>
-        <strong>
-          {invitees ? `${respondents.length} of ${invitees.length} responded.` : `${respondents.length} responded.`}
-        </strong>{" "}
-        {respondents.length > 0 && <>Responded: {respondents.map((p) => p.name).join(", ")}. </>}
-        {active && waiting.length > 0 && (
-          <span className="muted">Waiting on: {waiting.map((p) => p.name).join(", ")}.</span>
         )}
-      </p>
 
-      {schedule.status === "open" && schedule.invited && (
-        <MyAvailability schedule={schedule} all={dashboard.schedules} call={call} onUnsaved={setUnsaved} />
-      )}
-      {!schedule.invited && schedule.canManage && (
-        <p className="muted">You manage this launch window but aren't one of the pilots filling it out.</p>
-      )}
-      {schedule.canManage && active && <ManageControls schedule={schedule} roster={dashboard.roster} call={call} />}
-      {schedule.canManage && !active && (
-        <div className="row">
-          <DeleteButton schedule={schedule} call={call} />
-        </div>
-      )}
-    </details>
+        <p>
+          <strong>
+            {invitees ? `${respondents.length} of ${invitees.length} responded.` : `${respondents.length} responded.`}
+          </strong>{" "}
+          {respondents.length > 0 && <>Responded: {respondents.map((p) => p.name).join(", ")}. </>}
+          {active && waiting.length > 0 && (
+            <span className="muted">Waiting on: {waiting.map((p) => p.name).join(", ")}.</span>
+          )}
+        </p>
+
+        {schedule.status === "open" && schedule.invited && (
+          <MyAvailability schedule={schedule} all={dashboard.schedules} call={call} onUnsaved={setUnsaved} />
+        )}
+        {!schedule.invited && schedule.canManage && (
+          <p className="muted">You manage this launch window but aren't one of the pilots filling it out.</p>
+        )}
+        {schedule.canManage && active && <ManageControls schedule={schedule} roster={dashboard.roster} call={call} />}
+        {schedule.canManage && !active && (
+          <div className="row">
+            <DeleteButton schedule={schedule} call={call} />
+          </div>
+        )}
+      </details>
+    </div>
   );
 }
 
@@ -212,10 +224,10 @@ function MyAvailability({
 }
 
 /**
- * Copies a link that opens this launch window, after signing in if need be. It sits in the
- * card's summary, so its clicks mustn't also open or close the card.
+ * Copies a link that opens this launch window, after signing in if need be. It's placed over the
+ * card's top corner, so it's there even when the card is closed.
  */
-function ShareButton({ id }: { id: string }) {
+function ShareButton({ id, title }: { id: string; title: string }) {
   const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
   const link = shareLink(id);
   useEffect(() => {
@@ -223,27 +235,38 @@ function ShareButton({ id }: { id: string }) {
     const t = setTimeout(() => setCopied(null), 2500);
     return () => clearTimeout(t);
   }, [copied]);
+  const copy = async () => {
+    try {
+      // Missing outside https and localhost, so it can't simply be called.
+      if (!navigator.clipboard) throw new Error("No clipboard");
+      await navigator.clipboard.writeText(link);
+      setCopied("yes");
+    } catch {
+      setCopied("failed");
+    }
+  };
   return (
-    <span className="share" onClick={(e) => e.preventDefault()} onKeyDown={(e) => e.stopPropagation()}>
-      <button
-        type="button"
-        className={copied === "yes" ? "copied" : ""}
-        onClick={() =>
-          navigator.clipboard.writeText(link).then(
-            () => setCopied("yes"),
-            () => setCopied("failed"),
-          )
-        }
-      >
-        {copied === "yes" ? "✓ Link copied" : "🔗 Copy share link"}
+    <div className="share">
+      <button type="button" className={copied === "yes" ? "copied" : ""} onClick={() => void copy()}>
+        <span aria-hidden="true">{copied === "yes" ? "✓" : "🔗"}</span>
+        <span className="share-text"> {copied === "yes" ? "Link copied" : "Copy share link"}</span>
+        {/* It comes before the card's title, so say which card it's for. */}
+        <span className="sr-only"> for {title}</span>
       </button>
-      {/* Without clipboard access, show the link to copy by hand. */}
+      {/* Without clipboard access, show the link to copy by hand, until it loses focus. */}
       {copied === "failed" && (
-        <input readOnly aria-label="Share link" value={link} onFocus={(e) => e.currentTarget.select()} autoFocus />
+        <input
+          readOnly
+          aria-label="Share link: copy it by hand"
+          value={link}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={() => setCopied(null)}
+          autoFocus
+        />
       )}
       <span role="status" className="sr-only">
         {copied === "yes" ? "Share link copied" : ""}
       </span>
-    </span>
+    </div>
   );
 }

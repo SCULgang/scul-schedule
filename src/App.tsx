@@ -184,9 +184,23 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
 function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
   const [creating, setCreating] = useState(false);
   // A shared link's launch window, opened once, now that the pilot is signed in.
-  const [focus] = useState(sharedWindow);
+  // Whether it's missing is settled against the first dashboard, so deleting it later doesn't say so.
+  const [{ focus, missing }] = useState(() => {
+    const id = sharedWindow();
+    return { focus: id, missing: !!id && !dashboard.schedules.some((s) => s.id === id) };
+  });
   useEffect(forgetShared, []);
-  const missing = !!focus && !dashboard.schedules.some((s) => s.id === focus);
+  // A deleted launch window's card goes away, so say so where focus can land.
+  const [deleted, setDeleted] = useState<{ title: string | undefined } | null>(null);
+  const deletedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => deletedRef.current?.focus(), [deleted]);
+  const tracked: Call = async (op, args) => {
+    const id = op === "delete" ? (args as { id: string }).id : null;
+    const title = dashboard.schedules.find((s) => s.id === id)?.title;
+    const result = await call(op, args);
+    if (op === "delete") setDeleted({ title });
+    return result;
+  };
   const open = dashboard.schedules.filter((s) => s.status === "open");
   // Picked times that have ended join done and cancelled ones, out of the way.
   const now = new Date();
@@ -195,9 +209,14 @@ function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
     (s) => s.status === "done" || s.status === "cancelled" || (s.status === "scheduled" && hasPassed(s, now)),
   );
   const cards = (list: Dashboard["schedules"]) =>
-    list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={call} focused={s.id === focus} />);
+    list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={tracked} focused={s.id === focus} />);
   return (
     <>
+      {deleted && (
+        <p ref={deletedRef} role="status" tabIndex={-1} className="notice">
+          {deleted.title ? `Deleted “${deleted.title}”.` : "Launch window deleted."}
+        </p>
+      )}
       {missing && (
         <Notice>
           The launch window in that link wasn't found. It may have been deleted, or you may not be one of the pilots

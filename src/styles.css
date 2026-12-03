@@ -283,6 +283,12 @@ details.past > summary h2 {
 .card.focused {
   animation: shared-glow 2.5s ease-out;
 }
+@media (prefers-reduced-motion: reduce) {
+  .card.focused {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--cyan);
+  }
+}
 @keyframes shared-glow {
   from {
     box-shadow: 0 0 0 3px var(--cyan);
@@ -291,17 +297,31 @@ details.past > summary h2 {
     box-shadow: 0 0 0 3px transparent;
   }
 }
-/* In a card's header, so it's there even when the card is closed. Kept quiet. */
+/* Over the card's top corner, beside its summary rather than in it, so it's there even when the
+   card is closed. Kept quiet. */
+.card-shell {
+  position: relative;
+  margin: 1rem 0;
+}
+.card-shell > .card {
+  margin: 0;
+}
+.card-shell > .card > summary {
+  padding-right: 10.5rem;
+}
 .share {
-  display: inline-flex;
-  flex-wrap: wrap;
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 0.4rem;
-  margin-left: 0.75rem;
-  vertical-align: middle;
 }
 .share button {
   padding: 0.1rem 0.6rem;
-  border-color: var(--line);
+  border-color: var(--control);
   border-radius: 999px;
   color: var(--muted);
   font-size: 0.8rem;
@@ -316,9 +336,23 @@ details.past > summary h2 {
 }
 .share input {
   width: 18rem;
-  max-width: 100%;
+  max-width: calc(100vw - 4rem);
   padding: 0.1rem 0.4rem;
   font-size: 0.8rem;
+}
+/* Narrow screens keep the title's room: just the icon, its words left for screen readers. */
+@media (max-width: 600px) {
+  .card-shell > .card > summary {
+    padding-right: 3rem;
+  }
+  .share-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 /* Where you stand with a schedule: a coloured edge and a badge. */
 .card.todo {
@@ -409,6 +443,8 @@ button.preset[aria-pressed="true"] {
 }
 button.preset[aria-pressed="true"] strong::before {
   content: "✓ ";
+  /* Shown, not read: aria-pressed already says so. */
+  content: "✓ " / "";
 }
 .slot-table {
   padding: 0.6rem;
@@ -450,15 +486,25 @@ ol.slots input {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* Shows under a time whose end is earlier than its start. */
-ol.slots label.overnight {
+/* Shows under a time whose end is earlier than its start: a checkbox, and what it means. */
+ol.slots .overnight {
   grid-column: 1 / -1;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid var(--cyan);
   font-size: 0.9rem;
 }
-ol.slots label.overnight input {
+ol.slots .overnight input {
   width: auto;
 }
-ol.slots label.overnight.warn {
+ol.slots .overnight .hint {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+/* Not yet ticked: it can't be saved. The words say so too, not just the colour. */
+ol.slots .overnight.warn {
+  border-left-color: var(--amber);
+}
+ol.slots .overnight.warn .hint {
   color: var(--amber);
 }
 button.remove {
@@ -593,7 +639,7 @@ button.toggle.some {
 }
 /* The picker's calendar: a narrow eighth column holds each row's week toggle. */
 .grid.with-weeks {
-  grid-template-columns: repeat(7, minmax(0, 1fr)) 1.5rem;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) 1.75rem;
 }
 .week-side {
   display: flex;
@@ -604,7 +650,7 @@ button.week-toggle {
   border-style: dashed;
   border-radius: 999px;
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   letter-spacing: 0.05em;
   writing-mode: vertical-rl;
   text-orientation: mixed;

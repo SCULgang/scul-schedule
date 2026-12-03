@@ -103,7 +103,7 @@ function parseDay(value: unknown): string {
 }
 
 function parseId(value: unknown): string {
-  if (typeof value !== "string" || !/^[\da-f-]{36}$/.test(value)) throw bad("That isn't a scheduler.");
+  if (typeof value !== "string" || !/^[\da-f-]{36}$/.test(value)) throw bad("That isn't a launch window.");
   return value;
 }
 
@@ -171,13 +171,13 @@ function parseDays(value: unknown, start: string, end: string, slots: TimeSlot[]
 
 function parseSettings(args: Record<string, unknown>): ScheduleSettings {
   const title = parseText(args.title, MAX_TITLE, "title");
-  if (!title) throw bad("Give the scheduler a title.");
+  if (!title) throw bad("Give the launch window a name.");
   const note = parseText(args.note, MAX_NOTE, "note");
   const start = parseDay(args.start);
   const end = parseDay(args.end);
   const length = (Date.parse(end) - Date.parse(start)) / DAY_MS + 1;
   if (length < 1) throw bad("The last day is before the first.");
-  if (length > MAX_WINDOW_DAYS) throw bad(`A scheduler can cover at most ${MAX_WINDOW_DAYS} days.`);
+  if (length > MAX_WINDOW_DAYS) throw bad(`A launch window can cover at most ${MAX_WINDOW_DAYS} days.`);
   if (args.audience !== "all" && args.audience !== "selected") throw bad("Choose who can fill it out.");
   const pilots = args.audience === "selected" ? parsePilots(args.pilots) : [];
   const slots = parseSlots(args.slots);
@@ -195,12 +195,12 @@ function parseAvailability(value: unknown, schedule: ScheduleRow): AnswerCell[] 
   const cells: AnswerCell[] = [];
   for (const [key, slots] of Object.entries(value)) {
     const day = parseDay(key);
-    if (day < schedule.window_start || day > schedule.window_end) throw bad(`${day} is outside this scheduler.`);
+    if (day < schedule.window_start || day > schedule.window_end) throw bad(`${day} is outside this launch window.`);
     if (!isObject(slots)) throw bad("Those answers aren't valid.");
     const offered = slotsOn(settings, day).map((s) => s.id);
     for (const [slot, answer] of Object.entries(slots)) {
       if (!ANSWERS.includes(answer as Answer)) throw bad("Those answers aren't valid.");
-      if (!offered.includes(slot)) throw bad(`${day} doesn't offer that time. Reload to see the scheduler's changes.`);
+      if (!offered.includes(slot)) throw bad(`${day} doesn't offer that time. Reload to see the launch window's changes.`);
       cells.push({ day, slot, answer: answer as Answer });
     }
   }
@@ -276,7 +276,7 @@ export async function signIn(db: Db, pilotId: number, scul: RosterPilot[], now =
   const roster = scul.filter((p) => (MEMBER_GROUPS as readonly (string | null)[]).includes(p.group));
   // Checked before the refresh, so an empty roster can't take everyone off it.
   if (!roster.some((p) => p.id === pilotId)) {
-    throw new ApiError(403, `The scheduler is for SCUL's ${listed(MEMBER_GROUPS)} groups.`);
+    throw new ApiError(403, `Launch Window is for SCUL's ${listed(MEMBER_GROUPS)} groups.`);
   }
   try {
     await refreshPilots(db, roster);
@@ -464,10 +464,10 @@ async function lockSchedule(trx: Trx, me: PilotRow, id: string, ...statuses: Sch
     .where("id", "=", id)
     .forUpdate()
     .executeTakeFirst();
-  if (!schedule) throw new ApiError(404, "That scheduler doesn't exist.");
-  if (!canManage(me, schedule)) throw new ApiError(403, "Only the scheduler's creator or an admin can do that.");
+  if (!schedule) throw new ApiError(404, "That launch window doesn't exist.");
+  if (!canManage(me, schedule)) throw new ApiError(403, "Only the launch window's creator or an admin can do that.");
   if (!statuses.includes(schedule.status)) {
-    throw new ApiError(409, `That can't be done: this scheduler is ${schedule.status}.`);
+    throw new ApiError(409, `That can't be done: this launch window is ${schedule.status}.`);
   }
   return schedule;
 }
@@ -509,8 +509,8 @@ async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
         .where("schedule_id", "=", id)
         .where("pilot_id", "=", me.id)
         .executeTakeFirst());
-    if (!schedule || !invited) throw new ApiError(403, "You aren't invited to that scheduler.");
-    if (schedule.status !== "open") throw new ApiError(409, "This scheduler is closed, so answers can't change.");
+    if (!schedule || !invited) throw new ApiError(403, "You aren't invited to that launch window.");
+    if (schedule.status !== "open") throw new ApiError(409, "This launch window is closed, so answers can't change.");
 
     const cells = parseAvailability(args.availability, schedule);
     const mine = { schedule_id: id, pilot_id: me.id };
@@ -543,7 +543,7 @@ const settingsColumns = (s: ScheduleSettings) => ({
 
 async function create(db: Db, me: PilotRow, args: Record<string, unknown>) {
   if (!canCreate(me)) {
-    throw new ApiError(403, `Only scul.org's ${listed(CREATOR_GROUPS)} groups can create schedulers.`);
+    throw new ApiError(403, `Only scul.org's ${listed(CREATOR_GROUPS)} groups can create launch windows.`);
   }
   const settings = parseSettings(args);
   const id = crypto.randomUUID();
@@ -616,10 +616,10 @@ const changeStatus = (
   db.transaction().execute(async (trx) => {
     const schedule = await lockSchedule(trx, me, id, ...from);
     if (chosen && (chosen.day < schedule.window_start || chosen.day > schedule.window_end)) {
-      throw bad(`${chosen.day} is outside this scheduler.`);
+      throw bad(`${chosen.day} is outside this launch window.`);
     }
     if (chosen && !slotsOn(stored(schedule), chosen.day).some((s) => s.id === chosen.slot)) {
-      throw bad("This scheduler doesn't offer that time on that day.");
+      throw bad("This launch window doesn't offer that time on that day.");
     }
     await trx
       .updateTable("scheduler_schedule")
@@ -677,7 +677,7 @@ const operations: Record<
       if (args.status === "cancelled") {
         return changeStatus(db, me, parseId(args.id), ["open", "scheduled"], "cancelled");
       }
-      throw bad("A scheduler can only be finished as done or cancelled.");
+      throw bad("A launch window can only be finished as done or cancelled.");
     },
   },
   delete: { writes: true, run: remove },
@@ -700,7 +700,7 @@ export async function runOperation(
   const operation = operations[op as keyof typeof operations];
   const me = await requirePilot(db, token);
   if (operation.writes && readOnly) {
-    throw new ApiError(503, "The scheduler is being moved, so nothing can change for a few minutes.");
+    throw new ApiError(503, "Launch Window is being moved, so nothing can change for a few minutes.");
   }
   return operation.run(db, me, args);
 }
