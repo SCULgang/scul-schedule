@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Call } from "../App";
 import { type Dashboard, type Schedule, slotsOn } from "../lib/api";
 import { bestTimes, type Candidate, tally } from "../lib/best";
@@ -47,7 +47,7 @@ export function ManageControls({
             const picked = options.some(isChosen);
             const available = top.yes.length + top.maybe.length;
             return (
-              <details key={day} className={`result-day${picked ? " chosen" : ""}`} open={picked || undefined}>
+              <ResultDay key={day} picked={picked}>
                 <summary>
                   <strong>{formatDay(day)}</strong>
                   <span className="muted">
@@ -66,7 +66,7 @@ export function ManageControls({
                     </li>
                   ))}
                 </ul>
-              </details>
+              </ResultDay>
             );
           })}
         </div>
@@ -194,6 +194,22 @@ export function DeleteButton({
       </button>
       {error && <Notice error>{error}</Notice>}
     </>
+  );
+}
+
+/**
+ * One day's options, collapsed until opened. It opens when one of them is picked, but otherwise
+ * stays as the manager left it: picking another day doesn't close it.
+ */
+function ResultDay({ picked, children }: { picked: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (picked && ref.current) ref.current.open = true;
+  }, [picked]);
+  return (
+    <details ref={ref} className={`result-day${picked ? " chosen" : ""}`}>
+      {children}
+    </details>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { type Answer, type Availability, type Schedule, slotsOn, type TimeSlot } from "../lib/api";
 import { offeredOnly } from "../lib/best";
 import { daysBetween, formatDay, isWeekend, monthsBetween, slotHours, slotName, today } from "../lib/dates";
@@ -80,11 +80,14 @@ export function AvailabilityPicker({
   value,
   onChange,
   disabled,
+  saves = 0,
 }: {
   schedule: Schedule;
   value: Availability;
   onChange: (value: Availability) => void;
   disabled?: boolean;
+  /** How many times the answers have been saved: each save ends what Undo can put back. */
+  saves?: number;
 }) {
   // Read out after each press, as a focused button's new label often isn't.
   const [announcement, setAnnouncement] = useState("");
@@ -95,6 +98,11 @@ export function AvailabilityPicker({
   const [undo, setUndo] = useState<{ what: string; value: Availability } | null>(null);
   const [template, setTemplate] = useState<Record<string, Answer>>({});
   const [scopeChoice, setScope] = useState<Scope>("all");
+  // Undo would bring back answers from before a save, so a save forgets them.
+  useEffect(() => {
+    setUndo(null);
+    setCleared({});
+  }, [saves]);
   const now = today();
   const short = abbreviations(schedule.slots);
   const uid = useId();
@@ -240,7 +248,8 @@ export function AvailabilityPicker({
     );
   };
 
-  const templateSet = Object.keys(template).length > 0;
+  // Only times still offered: an edit can remove one the template has an answer for.
+  const templateSet = schedule.slots.some((s) => template[s.id]);
 
   return (
     <div>

@@ -154,6 +154,7 @@ function MyAvailability({
   // The schedule may have been edited since: drop answers to times it no longer offers.
   const value = offeredOnly(schedule, edited);
   const [saved, setSaved] = useState(false);
+  const [saves, setSaves] = useState(0);
   const { busy, error, run } = useAction();
   const empty = !Object.keys(value).length;
   const canSave = answered || !empty || !!schedule.savedAt;
@@ -192,6 +193,7 @@ function MyAvailability({
         schedule={schedule}
         value={value}
         disabled={busy}
+        saves={saves}
         onChange={(next) => {
           setValue(next);
           setSaved(false);
@@ -208,6 +210,7 @@ function MyAvailability({
             if (!(await run(() => call("submit", { id: schedule.id, availability: value })))) return;
             setPrefill(null);
             setSaved(true);
+            setSaves((n) => n + 1);
           }}
         >
           {busy ? "Saving…" : answered ? "Update my availability" : "Save my availability"}
