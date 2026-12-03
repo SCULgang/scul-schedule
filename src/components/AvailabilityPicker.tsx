@@ -12,22 +12,16 @@ export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const clash = (short: string[]) => new Set(short.map((s) => s.toLowerCase())).size < short.length;
 
 /**
- * Short labels for small buttons: the shortest start of each name, up to 3 letters, that tells it
- * apart from the others ("Mo", "Mi", "N"). Names those can't tell apart use their initials
- * ("Morning ride" → "MR"), and if even that fails, every time is numbered.
+ * Short labels for the calendar's buttons: a name of up to 5 letters as it is ("Day", "Night"),
+ * a longer one cut to 3 letters ("Mor", "Aft"). Names those can't tell apart use their initials
+ * ("Late morning" → "LM"), and if even that fails, every time is numbered.
  */
 export function abbreviations(slots: TimeSlot[]): Record<string, string> {
   if (slots.length === 1) return { [slots[0].id]: "" };
-  const prefix = (label: string) => {
-    let length = 1;
-    while (
-      length < Math.min(label.length, 3) &&
-      slots.some((o) => o.label !== label && o.label.slice(0, length).toLowerCase() === label.slice(0, length).toLowerCase())
-    ) {
-      length++;
-    }
-    return label.slice(0, length);
-  };
+  const cut = (label: string, length: number) => label.slice(0, length).replace(/[\s-]+$/, "");
+  const tiedWith = (short: string[]) =>
+    short.map((v, i) => short.some((o, j) => i !== j && o.toLowerCase() === v.toLowerCase()));
+  const short = slots.map((s) => (s.label.length <= 5 ? s.label : cut(s.label, 3)));
   const initials = (label: string) =>
     label
       .split(/[\s-]+/)
@@ -35,12 +29,19 @@ export function abbreviations(slots: TimeSlot[]): Record<string, string> {
       .map((word) => word[0].toUpperCase())
       .join("")
       .slice(0, 3);
-  const short = slots.map((s) => prefix(s.label));
-  const tied = short.map((v, i) => short.some((o, j) => i !== j && o.toLowerCase() === v.toLowerCase()));
+  const tied = tiedWith(short);
   const better = short.map((v, i) => (tied[i] ? initials(slots[i].label) : v));
   const final = clash(better) ? slots.map((_, i) => String(i + 1)) : better;
   return Object.fromEntries(slots.map((s, i) => [s.id, final[i]]));
 }
+
+/**
+ * A time's name for screen readers and voice control, beside its short label. Voice control
+ * users say what they see, so a short label that isn't the start of the name ("LM", "2") is
+ * part of the name too.
+ */
+export const spokenName = (slot: TimeSlot, short: string) =>
+  slot.label.toLowerCase().startsWith(short.toLowerCase()) ? slot.label : `${short}, ${slot.label}`;
 
 /** A month's days in calendar rows, Sunday to Saturday. */
 const rows = (month: { blanks: number; days: string[] }) => {
@@ -106,6 +107,7 @@ export function AvailabilityPicker({
   const now = today();
   const short = abbreviations(schedule.slots);
   const uid = useId();
+  const spoken = (slot: TimeSlot) => spokenName(slot, short[slot.id]);
 
   const offeredDays = days.filter((day) => slotsOn(schedule, day).length);
   // Weekdays and Weekends only when the window offers some of each.
@@ -260,7 +262,7 @@ export function AvailabilityPicker({
       <p className="row muted">
         {schedule.slots.map((slot) => (
           <span key={slot.id}>
-            {short[slot.id] && <>{short[slot.id]} = </>}
+            {short[slot.id] && short[slot.id] !== slot.label && <>{short[slot.id]} = </>}
             <strong>{slot.label}</strong> {slotHours(slot)}
           </span>
         ))}
@@ -448,12 +450,11 @@ export function AvailabilityPicker({
                               aria-disabled={disabled}
                               className={`slot ${answer ?? ""}`}
                               title={slotName(slot)}
-                              aria-label={`${formatDay(day)}, ${slot.label}: ${mine}${others}`}
+                              aria-label={`${formatDay(day)}, ${spoken(slot)}: ${mine}${others}`}
                               onClick={() => !disabled && cycle(day, slot)}
                             >
-                              <span>
-                                {short[slot.id]} {answer && SYMBOL[answer]}
-                              </span>
+                              <span className="slot-name">{short[slot.id]}</span>
+                              {answer && <span className="slot-mark">{SYMBOL[answer]}</span>}
                               {yes + maybe > 0 && <small>{yes + maybe}</small>}
                             </button>
                           );

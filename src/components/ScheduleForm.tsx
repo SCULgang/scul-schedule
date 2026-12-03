@@ -17,7 +17,7 @@ import {
 } from "../lib/api";
 import { offeredOnly } from "../lib/best";
 import { addDays, daysBetween, formatDay, monthsBetween, slotHours, today } from "../lib/dates";
-import { abbreviations, WEEKDAYS } from "./AvailabilityPicker";
+import { abbreviations, spokenName, WEEKDAYS } from "./AvailabilityPicker";
 import { PilotPicker } from "./PilotPicker";
 import { Notice, useAction } from "./ui";
 
@@ -468,7 +468,7 @@ function DayEditor({
                             className={`slot${isOn ? " yes" : ""}`}
                             aria-pressed={isOn}
                             title={slot.label}
-                            aria-label={`${formatDay(day)}, ${slot.label}: ${isOn ? "offered" : "not offered"}`}
+                            aria-label={`${formatDay(day)}, ${spokenName(slot, short[slot.id])}: ${isOn ? "offered" : "not offered"}`}
                             onClick={() => update(day, isOn ? on.filter((id) => id !== slot.id) : [...on, slot.id])}
                           >
                             {short[slot.id]}

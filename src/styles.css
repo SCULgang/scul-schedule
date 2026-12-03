@@ -688,14 +688,14 @@ button.week-toggle:disabled {
 }
 .day.outside {
   border-color: transparent;
-  color: #667066;
+  color: #7d887d;
 }
 .day.today {
   border-color: var(--cyan);
 }
 .day.left-out {
   border-style: dashed;
-  color: #667066;
+  color: #7d887d;
   text-decoration: line-through;
 }
 .day-toggle {
@@ -823,6 +823,8 @@ button.toggle.undo {
 button.day-cycle {
   justify-self: start;
   min-width: 2rem;
+  /* WCAG's smallest target, 24px. */
+  min-height: 1.5rem;
   padding: 0.05rem 0.35rem;
   border: 1px solid var(--muted);
   border-radius: 4px;
@@ -842,6 +844,7 @@ button.day-cycle:hover {
 .months .day > span:first-child {
   justify-self: start;
   min-width: 2rem;
+  min-height: 1.5rem;
   padding: 0.05rem 0.35rem;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -850,9 +853,13 @@ button.day-cycle:hover {
   line-height: 1.3;
   text-align: center;
 }
-/* Days outside the window: faint, so they aren't mistaken for days to answer. */
+/* Days outside the window: dimmer and not bold, so they aren't mistaken for days to answer,
+   but still 4.5:1 against the card, as text must be. */
 .day.outside {
-  color: #4f584f;
+  color: #7d887d;
+}
+.day.outside > span:first-child {
+  font-weight: 400;
 }
 /* Today outside the window: marked by colour on its date, not a box round the whole day. */
 .day.outside.today {
@@ -947,4 +954,23 @@ label.comment .muted {
 }
 .comment-head .muted {
   font-size: 0.85rem;
+}
+/* A time in a picker day: its short name gives way first on narrow screens, never the answer.
+   The answer sits just after the name, the count of others at the far end. */
+.slot:has(.slot-name) {
+  justify-content: flex-start;
+}
+.slot .slot-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slot .slot-mark {
+  flex: none;
+  margin-left: 0.2em;
+}
+.slot small {
+  flex: none;
+  margin-left: auto;
+  padding-left: 0.2em;
 }
