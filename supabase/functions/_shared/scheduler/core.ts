@@ -11,6 +11,7 @@ import {
   CREATOR_GROUPS,
   type Dashboard,
   type DayOverrides,
+  MAX_COMMENT,
   MAX_NOTE,
   MAX_SLOT_LABEL,
   MAX_SLOTS,
@@ -62,7 +63,7 @@ export interface SchedulerDB {
   scheduler_schedule: ScheduleRow;
   scheduler_invitee: { schedule_id: string; pilot_id: number };
   scheduler_answer: { schedule_id: string; pilot_id: number; day: string; slot: string; answer: Answer };
-  scheduler_response: { schedule_id: string; pilot_id: number; saved_at: string };
+  scheduler_response: { schedule_id: string; pilot_id: number; saved_at: string; comment: string | null };
 }
 
 type Db = Kysely<SchedulerDB>;
@@ -364,12 +365,13 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
         .where("a.schedule_id", "in", ids)
         .execute()
     : [];
+  // Everyone's saves, for comments; your own also say when you last saved.
   const saves = ids.length
     ? await db
-        .selectFrom("scheduler_response")
-        .select(["schedule_id", "saved_at"])
-        .where("schedule_id", "in", ids)
-        .where("pilot_id", "=", me.id)
+        .selectFrom("scheduler_response as r")
+        .innerJoin("scheduler_pilot as p", "p.id", "r.pilot_id")
+        .select(["r.schedule_id", "r.pilot_id", "r.saved_at", "r.comment", "p.name", "p.on_roster"])
+        .where("r.schedule_id", "in", ids)
         .execute()
     : [];
 
@@ -387,7 +389,13 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
     pilots.set(a.pilot_id, theirs);
     theirs.availability[a.day] = { ...theirs.availability[a.day], [a.slot]: a.answer };
   }
-  const savedAt = new Map(saves.map((r) => [r.schedule_id, r.saved_at]));
+  const mySaves = new Map(saves.filter((r) => r.pilot_id === me.id).map((r) => [r.schedule_id, r]));
+  const commented = new Map<string, { id: number; name: string; comment: string; savedAt: string; onRoster: boolean }[]>();
+  for (const r of saves) {
+    if (r.comment) {
+      push(commented, r.schedule_id, { id: r.pilot_id, name: r.name, comment: r.comment, savedAt: r.saved_at, onRoster: !!r.on_roster });
+    }
+  }
 
   const schedules = rows.map((s): Schedule => {
     const { audience, slots, days } = stored(s);
@@ -408,7 +416,13 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
       }
     }
     const mine = responses.find((r) => r.id === me.id)?.availability ?? {};
-    const saved = savedAt.get(s.id) ?? null;
+    const saved = mySaves.get(s.id)?.saved_at ?? null;
+    // Comments count by the same rules as answers: only invited pilots', and for a schedule open
+    // to all, only pilots still on the roster.
+    const comments = (commented.get(s.id) ?? [])
+      .filter((c) => (invited ? invited.some((p) => p.id === c.id) : c.onRoster))
+      .map(({ onRoster: _, ...c }) => c)
+      .sort(byName);
     const manager = canManage(me, s);
     return {
       id: s.id,
@@ -433,8 +447,10 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
       invitees: invited && invited.map((p) => ({ ...p, responded: all.has(p.id) })),
       respondents: responses.map(({ id, name }) => ({ id, name })),
       mine,
+      myComment: mySaves.get(s.id)?.comment ?? "",
       others,
       responses: manager ? responses : null,
+      comments: manager ? comments : null,
     };
   });
 
@@ -514,6 +530,14 @@ async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
 
     const cells = parseAvailability(args.availability, schedule);
     const mine = { schedule_id: id, pilot_id: me.id };
+    const before = await trx
+      .selectFrom("scheduler_response")
+      .select("comment")
+      .where("schedule_id", "=", id)
+      .where("pilot_id", "=", me.id)
+      .executeTakeFirst();
+    // Left out, as by a page loaded before comments existed: keep the one saved.
+    const comment = args.comment === undefined ? (before?.comment ?? "") : parseText(args.comment, MAX_COMMENT, "comment");
     await trx.deleteFrom("scheduler_answer").where("schedule_id", "=", id).where("pilot_id", "=", me.id).execute();
     await trx.deleteFrom("scheduler_response").where("schedule_id", "=", id).where("pilot_id", "=", me.id).execute();
     if (cells.length) {
@@ -521,9 +545,11 @@ async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
         .insertInto("scheduler_answer")
         .values(cells.map((cell) => ({ ...mine, ...cell })))
         .execute();
+    }
+    if (cells.length || comment) {
       await trx
         .insertInto("scheduler_response")
-        .values({ ...mine, saved_at: new Date().toISOString() })
+        .values({ ...mine, saved_at: new Date().toISOString(), comment: comment || null })
         .execute();
     }
   });

@@ -79,11 +79,14 @@ create table if not exists scheduler_answer (
   primary key (schedule_id, pilot_id, day, slot)
 );
 
--- When each pilot last saved their answers, so they can be told about later edits.
+-- When each pilot last saved their answers, so they can be told about later edits, and their
+-- comment. A pilot with a comment but no answers has a row here and none in scheduler_answer.
 create table if not exists scheduler_response (
   schedule_id varchar(36) not null,
   pilot_id    int         not null,
   saved_at    varchar(24) not null,
+  -- Their comment for the schedule's creator and admins. Null: none.
+  comment     text,
   primary key (schedule_id, pilot_id)
 );
 
@@ -95,6 +98,7 @@ alter table scheduler_schedule add column if not exists audience   varchar(10);
 alter table scheduler_schedule add column if not exists slots      text;
 alter table scheduler_schedule add column if not exists day_slots  text;
 alter table scheduler_schedule add column if not exists edited_at  varchar(24);
+alter table scheduler_response add column if not exists comment    text;
 
 -- Supabase gives its public API roles access to new tables. Nothing uses that API: the Edge
 -- Function connects as the tables' owner. So take it all away.

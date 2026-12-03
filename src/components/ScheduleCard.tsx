@@ -1,23 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Availability } from "../lib/api";
 import type { Call } from "../App";
-import type { Dashboard, Schedule } from "../lib/api";
+import { type Dashboard, MAX_COMMENT, type Schedule } from "../lib/api";
 import { offeredOnly, previousAnswers } from "../lib/best";
 import { downloadIcs, googleCalendarLink } from "../lib/calendar";
-import { findSlot, formatDay, slotName } from "../lib/dates";
+import { findSlot, formatDay, slotName, when } from "../lib/dates";
 import { shareLink } from "../lib/share";
 import { AvailabilityPicker } from "./AvailabilityPicker";
 import { DeleteButton, ManageControls } from "./ManageControls";
 import { Notice, useAction } from "./ui";
-
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
 
 /** Whether two sets of answers are the same, whatever order they're in. */
 const sameAnswers = (a: Availability, b: Availability) => {
@@ -155,10 +146,13 @@ function MyAvailability({
   const value = offeredOnly(schedule, edited);
   const [saved, setSaved] = useState(false);
   const [saves, setSaves] = useState(0);
+  // Never filled in from another launch window: a comment is about this one.
+  const [comment, setComment] = useState(schedule.myComment);
   const { busy, error, run } = useAction();
-  const empty = !Object.keys(value).length;
+  const empty = !Object.keys(value).length && !comment.trim();
   const canSave = answered || !empty || !!schedule.savedAt;
-  const unsaved = !sameAnswers(value, schedule.mine);
+  // The server trims comments, so spaces at either end aren't a change.
+  const unsaved = !sameAnswers(value, schedule.mine) || comment.trim() !== schedule.myComment;
 
   useEffect(() => {
     onUnsaved(unsaved);
@@ -199,6 +193,22 @@ function MyAvailability({
           setSaved(false);
         }}
       />
+      <label className="comment">
+        Comment for the organizers (optional)
+        <textarea
+          maxLength={MAX_COMMENT}
+          placeholder="e.g. I can only stay until 21:00, or I'm bringing two guests."
+          value={comment}
+          aria-describedby={`${schedule.id}-comment-hint`}
+          onChange={(e) => {
+            setComment(e.target.value);
+            setSaved(false);
+          }}
+        />
+        <span id={`${schedule.id}-comment-hint`} className="muted">
+          Only the launch window's creator and admins see it. It's saved with your availability.
+        </span>
+      </label>
       <div className="row">
         <button
           type="button"
@@ -207,13 +217,15 @@ function MyAvailability({
           aria-disabled={busy || !canSave}
           onClick={async () => {
             if (busy || !canSave) return;
-            if (!(await run(() => call("submit", { id: schedule.id, availability: value })))) return;
+            const sent = { id: schedule.id, availability: value, comment: comment.trim() };
+            if (!(await run(() => call("submit", sent)))) return;
+            setComment(sent.comment);
             setPrefill(null);
             setSaved(true);
             setSaves((n) => n + 1);
           }}
         >
-          {busy ? "Saving…" : answered ? "Update my availability" : "Save my availability"}
+          {busy ? "Saving…" : answered || schedule.savedAt ? "Update my availability" : "Save my availability"}
         </button>
         <span role="status" className="muted">
           {unsaved

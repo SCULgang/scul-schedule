@@ -28,8 +28,10 @@ const base: Schedule = {
   invitees: [],
   respondents: [],
   mine: {},
+  myComment: "",
   others: {},
   responses: [],
+  comments: [],
 };
 const nights = (...answers: (Answer | undefined)[]) =>
   answers.map((night, id) => ({

@@ -46,6 +46,8 @@ export const CREATOR_GROUPS = ["Administrator", "Operator", "Pilot"] as const;
 export const MAX_WINDOW_DAYS = 93;
 export const MAX_TITLE = 120;
 export const MAX_NOTE = 2000;
+/** A pilot's comment on a schedule, for its creator and admins. */
+export const MAX_COMMENT = 1000;
 export const MAX_SLOTS = 8;
 export const MAX_SLOT_LABEL = 40;
 
@@ -91,10 +93,17 @@ export interface Schedule {
   /** Pilots whose answers count, by name. */
   respondents: { id: number; name: string }[];
   mine: Availability;
+  /** Your comment for the schedule's creator and admins, saved with your answers. "" for none. */
+  myComment: string;
   /** How many other pilots whose answers count said yes or maybe. */
   others: Record<string, Record<string, { yes: number; maybe: number }>>;
   /** Everyone's answers by name: for managers only, null for everyone else. */
   responses: { id: number; name: string; availability: Availability }[] | null;
+  /**
+   * Pilots' comments, by name, counted by the same rules as their answers: for managers only,
+   * null for everyone else.
+   */
+  comments: { id: number; name: string; comment: string; savedAt: string }[] | null;
 }
 
 export interface Dashboard {
@@ -112,8 +121,11 @@ export interface Operations {
   discard: { args: { assertion: string }; result: null };
   signOut: { args: object; result: null };
   dashboard: { args: object; result: Dashboard };
-  /** Replaces your answers. Sending none withdraws your response. */
-  submit: { args: { id: string; availability: Availability }; result: null };
+  /**
+   * Replaces your answers and your comment. Sending no answers and no comment withdraws your
+   * response. Leaving the comment out keeps the one saved.
+   */
+  submit: { args: { id: string; availability: Availability; comment?: string }; result: null };
   /** Members of CREATOR_GROUPS only. */
   create: { args: ScheduleSettings; result: { id: string } };
   // Its creator and admins only:
