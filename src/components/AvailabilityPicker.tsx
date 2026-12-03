@@ -113,7 +113,9 @@ export function AvailabilityPicker({
   // Weekdays and Weekends only when the window offers some of each.
   const scopes = SCOPES.filter((s) => offeredDays.some(s.match));
   const splitScopes = scopes.length === 3;
-  const scope = SCOPES.find((s) => s.key === scopeChoice && scopes.includes(s)) ?? SCOPES[0];
+  // Without the Days switch (an edit can take it away), every day: a choice that can't be seen or
+  // changed mustn't stay in force.
+  const scope = (splitScopes && SCOPES.find((s) => s.key === scopeChoice)) || SCOPES[0];
   const inScope = offeredDays.filter(scope.match);
 
   /** Any change but applying a template, which can't be undone after it. */

@@ -363,9 +363,12 @@ describe.each(databases)("API on %s", (_name, open) => {
     expect((await see(bob, id))).toMatchObject({ myComment: "", savedAt: null });
     expect((await see(admin, id))?.comments?.map((c) => c.id)).toEqual([ANN]);
 
-    // Uninvited pilots' comments stop counting, like their answers.
-    await api.call(admin, "update", { id, ...NEW, pilots: [BOB] });
-    expect((await see(admin, id))?.comments).toEqual([]);
+    // Uninvited pilots' comments stop counting, like their answers. An edit doesn't tell a pilot
+    // with only a comment to check their answers: they have none.
+    await api.call(bob, "submit", { id, availability: {}, comment: "Away until the 10th." });
+    await api.call(admin, "update", { id, ...NEW, note: "Changed", pilots: [BOB] });
+    expect((await see(admin, id))?.comments?.map((c) => c.id)).toEqual([BOB]);
+    expect(await see(bob, id)).toMatchObject({ changedSinceSaved: false, myComment: "Away until the 10th." });
 
     await expect(api.call(bob, "submit", { id, availability: {}, comment: "x".repeat(1001) })).rejects.toThrow("400");
     await expect(api.call(bob, "submit", { id, availability: {}, comment: 5 as unknown as string })).rejects.toThrow("400");

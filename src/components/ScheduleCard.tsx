@@ -146,13 +146,17 @@ function MyAvailability({
   const value = offeredOnly(schedule, edited);
   const [saved, setSaved] = useState(false);
   const [saves, setSaves] = useState(0);
+  // An API from before comments sends none: treat that as no comment, so the site can go live
+  // before the API does.
+  const savedComment = schedule.myComment ?? "";
   // Never filled in from another launch window: a comment is about this one.
-  const [comment, setComment] = useState(schedule.myComment);
+  const [comment, setComment] = useState(savedComment);
   const { busy, error, run } = useAction();
   const empty = !Object.keys(value).length && !comment.trim();
   const canSave = answered || !empty || !!schedule.savedAt;
   // The server trims comments, so spaces at either end aren't a change.
-  const unsaved = !sameAnswers(value, schedule.mine) || comment.trim() !== schedule.myComment;
+  const unsaved = !sameAnswers(value, schedule.mine) || comment.trim() !== savedComment;
+  const saveLabel = answered || schedule.savedAt ? "Update my availability" : "Save my availability";
 
   useEffect(() => {
     onUnsaved(unsaved);
@@ -180,7 +184,7 @@ function MyAvailability({
       {prefill && (
         <Notice warning>
           <strong>Not saved yet.</strong> These are filled in from your answers to “{prefill.from}”, so you don't
-          have to start over. Check them, then press “Save my availability”. Nobody sees them until you do.
+          have to start over. Check them, then press “{saveLabel}”. Nobody sees them until you do.
         </Notice>
       )}
       <AvailabilityPicker
@@ -199,6 +203,9 @@ function MyAvailability({
           maxLength={MAX_COMMENT}
           placeholder="e.g. I can only stay until 21:00, or I'm bringing two guests."
           value={comment}
+          // Read-only, not disabled, while saving: it keeps focus, and nothing typed is lost when
+          // the save finishes.
+          readOnly={busy}
           aria-describedby={`${schedule.id}-comment-hint`}
           onChange={(e) => {
             setComment(e.target.value);
@@ -219,13 +226,14 @@ function MyAvailability({
             if (busy || !canSave) return;
             const sent = { id: schedule.id, availability: value, comment: comment.trim() };
             if (!(await run(() => call("submit", sent)))) return;
-            setComment(sent.comment);
+            // Shows the comment as saved, trimmed, unless it was changed meanwhile.
+            setComment((now) => (now === comment ? sent.comment : now));
             setPrefill(null);
             setSaved(true);
             setSaves((n) => n + 1);
           }}
         >
-          {busy ? "Saving…" : answered || schedule.savedAt ? "Update my availability" : "Save my availability"}
+          {busy ? "Saving…" : saveLabel}
         </button>
         <span role="status" className="muted">
           {unsaved

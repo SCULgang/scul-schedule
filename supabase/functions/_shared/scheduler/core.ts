@@ -441,9 +441,9 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
       invited: invited ? invited.some((p) => p.id === me.id) : true,
       canManage: manager,
       savedAt: saved,
-      // Answers saved before saves were recorded have no time, so any edit counts as later.
-      changedSinceSaved:
-        !!s.edited_at && (saved ? saved < s.edited_at : Object.keys(mine).length > 0),
+      // Only for pilots with answers to check: a comment alone isn't affected by edits. Answers
+      // saved before saves were recorded have no time, so any edit counts as later.
+      changedSinceSaved: !!s.edited_at && Object.keys(mine).length > 0 && (!saved || saved < s.edited_at),
       invitees: invited && invited.map((p) => ({ ...p, responded: all.has(p.id) })),
       respondents: responses.map(({ id, name }) => ({ id, name })),
       mine,

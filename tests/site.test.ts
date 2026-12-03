@@ -135,6 +135,22 @@ it("carries an answer over to a shorter time inside an answered one, but not to 
   });
 });
 
+it("carries an overnight answer into the early hours of the next day", () => {
+  const night = {
+    slots: [{ id: "n", label: "Night shift", start: "22:00", end: "04:00", overnight: true as const }],
+    mine: { [DAY]: { n: "yes" as const } },
+  };
+  const dawn = { id: "d", label: "Dawn", start: "01:00", end: "03:00" };
+  const late = { id: "l", label: "Late", start: "23:00", end: "23:30" };
+  // Dawn fits into the night's tail on the 6th; Late fits the night itself on the 5th.
+  expect(carriedOver({ slots: [dawn, late] }, night)).toEqual({ [DAY]: { l: "yes" }, "2026-12-06": { d: "yes" } });
+  // Past the night's end it doesn't.
+  expect(carriedOver({ slots: [{ ...dawn, end: "05:00" }] }, night)).toEqual({});
+  // A closer same-day time beats the night before, whatever the answers.
+  const both = { slots: [...night.slots, { id: "e", label: "Early", start: "00:00", end: "04:00" }], mine: { [DAY]: { n: "no" as const }, "2026-12-06": { e: "maybe" as const } } };
+  expect(carriedOver({ slots: [dawn] }, both)).toEqual({ "2026-12-06": { d: "maybe" } });
+});
+
 it("prefers the same hours, then the closest wider time, then the more hopeful answer", () => {
   const slots = [
     { id: "wide", label: "Daytime", start: "06:00", end: "18:00" },

@@ -817,7 +817,6 @@ button.toggle.undo {
     margin: 0;
   }
 }
-/* A date in the picker: pressing it changes every time on that day. */
 /* A date in the window, in the picker: pressing it changes every time on that day. Its outline
    is brighter than the dates around it that can't be picked. */
 button.day-cycle {
