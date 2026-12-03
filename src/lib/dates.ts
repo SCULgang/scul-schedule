@@ -58,6 +58,9 @@ export function hasPassed(schedule: { chosen: { day: string; slot: string } | nu
   return endDay < day || (endDay === day && end <= time);
 }
 
+/** Whether a day is a Saturday or Sunday. */
+export const isWeekend = (day: string) => utc(day).getUTCDay() % 6 === 0;
+
 /** The Sunday-to-Saturday week a day is in, by its Sunday. */
 export const weekOf = (day: string) => addDays(day, -utc(day).getUTCDay());
 
