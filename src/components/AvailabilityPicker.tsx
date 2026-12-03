@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { type Answer, type Availability, type Schedule, slotsOn, type TimeSlot } from "../lib/api";
 import { offeredOnly } from "../lib/best";
-import { daysBetween, formatDay, monthsBetween, slotHours, slotName, today } from "../lib/dates";
+import { daysBetween, formatDay, isWeekend, monthsBetween, slotHours, slotName, today } from "../lib/dates";
 
 const NEXT: Record<Answer | "none", Answer | undefined> = { none: "yes", yes: "maybe", maybe: "no", no: undefined };
 const SYMBOL: Record<Answer, string> = { yes: "✓", maybe: "?", no: "✗" };
@@ -53,9 +53,27 @@ const rows = (month: { blanks: number; days: string[] }) => {
 const without = (value: Availability, days: string[]) =>
   Object.fromEntries(Object.entries(value).filter(([day]) => !days.includes(day)));
 
+/** Which days the quick-fill controls change. */
+const SCOPES = [
+  { key: "all", name: "Every day", word: "every day", match: (_day: string) => true },
+  { key: "weekdays", name: "Weekdays", word: "weekdays", match: (day: string) => !isWeekend(day) },
+  { key: "weekends", name: "Weekends", word: "weekends", match: isWeekend },
+] as const;
+type Scope = (typeof SCOPES)[number]["key"];
+
+/** Sets one day's answers, dropping the day when it has none left. */
+const withDay = (value: Availability, day: string, answers: Record<string, Answer>): Availability => {
+  const next = { ...value };
+  if (Object.keys(answers).length) next[day] = answers;
+  else delete next[day];
+  return next;
+};
+
 /**
  * Month calendars with a button for each time the schedule offers on each day. Each press moves
- * an answer along: yes → maybe → no → blank.
+ * an answer along: yes → maybe → no → blank. Pressing a date moves every time on that day along
+ * together. Above them, quick-fill controls change many days at once: every day, or only weekdays
+ * or weekends.
  */
 export function AvailabilityPicker({
   schedule,
@@ -73,49 +91,79 @@ export function AvailabilityPicker({
   const days = daysBetween(schedule.start, schedule.end);
   // Answers taken away by a week's clear toggle, by the row's first day, so it can put them back.
   const [cleared, setCleared] = useState<Record<string, Availability>>({});
+  // The answers a template was applied over, so it can be undone until anything else changes.
+  const [undo, setUndo] = useState<{ what: string; value: Availability } | null>(null);
+  const [template, setTemplate] = useState<Record<string, Answer>>({});
+  const [scopeChoice, setScope] = useState<Scope>("all");
   const now = today();
   const short = abbreviations(schedule.slots);
+  const uid = useId();
+
+  const offeredDays = days.filter((day) => slotsOn(schedule, day).length);
+  // Weekdays and Weekends only when the window offers some of each.
+  const scopes = SCOPES.filter((s) => offeredDays.some(s.match));
+  const splitScopes = scopes.length === 3;
+  const scope = SCOPES.find((s) => s.key === scopeChoice && scopes.includes(s)) ?? SCOPES[0];
+  const inScope = offeredDays.filter(scope.match);
+
+  /** Any change but applying a template, which can't be undone after it. */
+  const change = (next: Availability) => {
+    onChange(next);
+    setUndo(null);
+  };
 
   const cycle = (day: string, slot: TimeSlot) => {
     const answer = NEXT[value[day]?.[slot.id] ?? "none"];
     const slots = { ...value[day] };
     if (answer) slots[slot.id] = answer;
     else delete slots[slot.id];
-    const next = { ...value, [day]: slots };
-    if (!Object.keys(slots).length) delete next[day];
-    onChange(next);
+    change(withDay(value, day, slots));
     setAnnouncement(`${formatDay(day)}, ${slot.label}: ${answer ? MEANING[answer] : "no answer"}`);
   };
 
-  /** Every offered time, in one slot or all of them. */
+  /** The answer every time on a day has, "mixed", or "none" when none has one. */
+  const dayAnswer = (day: string): Answer | "none" | "mixed" => {
+    const answers = slotsOn(schedule, day).map((s) => value[day]?.[s.id] ?? "none");
+    return answers.every((a) => a === answers[0]) ? answers[0] : "mixed";
+  };
+  /** Moves every time on a day along together. A day with mixed answers starts again at yes. */
+  const cycleDay = (day: string) => {
+    const current = dayAnswer(day);
+    const answer = current === "mixed" ? "yes" : NEXT[current];
+    const answers = answer ? Object.fromEntries(slotsOn(schedule, day).map((s) => [s.id, answer])) : {};
+    change(withDay(value, day, answers));
+    setAnnouncement(`${formatDay(day)}, every time: ${answer ? MEANING[answer] : "no answer"}`);
+  };
+
+  /** Every offered time in the chosen days, in one slot or all of them. */
   const cells = (only?: TimeSlot) =>
-    days.flatMap((day) =>
+    inScope.flatMap((day) =>
       slotsOn(schedule, day)
         .filter((s) => !only || s.id === only.id)
         .map((s) => ({ day, slot: s.id })),
     );
   /** Whether every offered time (in one slot, or all) has this answer, none does, or some do. */
   const state = (answer: Answer, only?: TimeSlot) => {
-    const matching = cells(only).filter((c) => value[c.day]?.[c.slot] === answer).length;
-    return matching && matching === cells(only).length ? "on" : matching ? "some" : "off";
+    const all = cells(only);
+    const matching = all.filter((c) => value[c.day]?.[c.slot] === answer).length;
+    return matching && matching === all.length ? "on" : matching ? "some" : "off";
   };
   /**
-   * A toggle: gives every offered time (in one slot, or all) the same answer, or, when they all
-   * have it already, takes it away again.
+   * A toggle: gives every offered time in the chosen days (in one slot, or all) the same answer,
+   * or, when they all have it already, takes it away again.
    */
   const toggleAll = (answer: Answer, only?: TimeSlot) => {
-    const undo = state(answer, only) === "on";
-    const next: Availability = { ...value };
+    const undoing = state(answer, only) === "on";
+    let next: Availability = value;
     for (const { day, slot } of cells(only)) {
       const answers = { ...next[day] };
-      if (undo) delete answers[slot];
+      if (undoing) delete answers[slot];
       else answers[slot] = answer;
-      if (Object.keys(answers).length) next[day] = answers;
-      else delete next[day];
+      next = withDay(next, day, answers);
     }
-    onChange(next);
+    change(next);
     const what = only ? `Every ${only.label.toLowerCase()}` : "Everything";
-    setAnnouncement(`${what}: ${undo ? "no answer" : MEANING[answer]}`);
+    setAnnouncement(`${what}, ${scope.word}: ${undoing ? "no answer" : MEANING[answer]}`);
   };
   const toggleProps = (answer: Answer, only?: TimeSlot) => {
     const on = state(answer, only);
@@ -131,13 +179,27 @@ export function AvailabilityPicker({
     return <span aria-hidden="true">{on === "on" ? "✓ " : on === "some" ? "– " : ""}</span>;
   };
 
+  /** Gives every chosen day the template's answers, times left blank in it included. */
+  const applyTemplate = () => {
+    let next: Availability = value;
+    for (const day of inScope) {
+      const answers = Object.fromEntries(
+        slotsOn(schedule, day).flatMap((s) => (template[s.id] ? [[s.id, template[s.id]]] : [])),
+      );
+      next = withDay(next, day, answers);
+    }
+    onChange(next);
+    setUndo({ what: scope.word, value });
+    setAnnouncement(`Template applied to ${scope.word}. Press Undo to put your answers back.`);
+  };
+
   const clear = (which: string[], what: string) => {
     if (!which.some((day) => value[day])) {
       setAnnouncement(`Nothing to clear in ${what}`);
       return;
     }
     if (!confirm(`Clear your answers for ${what}? Nothing is saved until you press save.`)) return;
-    onChange(without(value, which));
+    change(without(value, which));
     setAnnouncement(`${what[0].toUpperCase()}${what.slice(1)} cleared`);
   };
 
@@ -163,12 +225,12 @@ export function AvailabilityPicker({
         onClick={() => {
           if (canUndo) {
             // Only times still offered: the launch window may have been edited since.
-            onChange({ ...value, ...offeredOnly(schedule, saved) });
+            change({ ...value, ...offeredOnly(schedule, saved) });
             setCleared(({ [key]: _, ...rest }) => rest);
             setAnnouncement(`Answers for ${name} put back`);
           } else {
             setCleared((c) => ({ ...c, [key]: Object.fromEntries(inside.filter((d) => value[d]).map((d) => [d, value[d]])) }));
-            onChange(without(value, inside));
+            change(without(value, inside));
             setAnnouncement(`${name} cleared. Press again to undo.`);
           }
         }}
@@ -178,11 +240,13 @@ export function AvailabilityPicker({
     );
   };
 
+  const templateSet = Object.keys(template).length > 0;
+
   return (
     <div>
       <p className="muted">
-        Press a time to change it: ✓ yes → ? maybe → ✗ can't → blank. Blank counts as not available. Small numbers
-        show how many others said yes or maybe.
+        Press a time to change it: ✓ yes → ? maybe → ✗ can't → blank. Press a date to change every time on that day.
+        Blank counts as not available. Small numbers show how many others said yes or maybe.
       </p>
       <p className="row muted">
         {schedule.slots.map((slot) => (
@@ -193,26 +257,124 @@ export function AvailabilityPicker({
         ))}
       </p>
       {!disabled && (
-        <>
-          <div className="row bulk">
-            {schedule.slots.length > 1 &&
-              schedule.slots.map((slot) => (
-                <button key={slot.id} {...toggleProps("yes", slot)}>
-                  {mark("yes", slot)}Yes every {slot.label.toLowerCase()}
-                </button>
-              ))}
-            <button {...toggleProps("yes")}>{mark("yes")}All yes</button>
-            <button {...toggleProps("no")}>{mark("no")}All no</button>
-            <button
-              type="button"
-              className="toggle clear"
-              disabled={!days.some((day) => value[day])}
-              onClick={() => clear(days, "every day")}
-            >
-              Clear all
-            </button>
+        <div className="quick-fill" role="group" aria-label="Fill in many days at once">
+          {splitScopes && (
+            <div className="qf-row">
+              <span className="qf-label" id={`${uid}-days`}>
+                Days
+              </span>
+              <div className="segmented" role="group" aria-labelledby={`${uid}-days`}>
+                {scopes.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    aria-pressed={s === scope}
+                    onClick={() => {
+                      setScope(s.key);
+                      setAnnouncement(`The buttons below now change ${s.word}`);
+                    }}
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="qf-row">
+            <span className="qf-label">All times</span>
+            <div className="qf-controls">
+              <button {...toggleProps("yes")} aria-label={`All yes, ${scope.word}`}>
+                {mark("yes")}All yes
+              </button>
+              <button {...toggleProps("no")} aria-label={`All no, ${scope.word}`}>
+                {mark("no")}All no
+              </button>
+              <button
+                type="button"
+                className="toggle clear"
+                disabled={!inScope.some((day) => value[day])}
+                onClick={() => clear(inScope, scope.word)}
+              >
+                Clear {splitScopes ? scope.word : "all"}
+              </button>
+            </div>
           </div>
-        </>
+          {schedule.slots.length > 1 && (
+            <div className="qf-row">
+              <span className="qf-label" id={`${uid}-each`}>
+                Yes every
+              </span>
+              <div className="qf-controls" role="group" aria-labelledby={`${uid}-each`}>
+                {schedule.slots.map((slot) => {
+                  // A time none of these days offers has nothing to change.
+                  const none = !cells(slot).length;
+                  return (
+                    <button
+                      key={slot.id}
+                      {...toggleProps("yes", slot)}
+                      disabled={none}
+                      title={none ? `Not offered on ${scope.word}` : slotName(slot)}
+                      aria-label={`Yes every ${slot.label}, ${scope.word}${none ? ": not offered" : ""}`}
+                    >
+                      {mark("yes", slot)}
+                      {slot.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          <div className="qf-row">
+            <span className="qf-label" id={`${uid}-template`}>
+              Template
+            </span>
+            <div className="qf-controls">
+              <span className="template" role="group" aria-labelledby={`${uid}-template`}>
+                {schedule.slots.map((slot) => {
+                  const answer = template[slot.id];
+                  return (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      className={`slot ${answer ?? ""}`}
+                      title={slotName(slot)}
+                      aria-label={`Template, ${slot.label}: ${answer ? MEANING[answer] : "no answer"}`}
+                      onClick={() => {
+                        const next = NEXT[answer ?? "none"];
+                        setTemplate(({ [slot.id]: _, ...rest }) => (next ? { ...rest, [slot.id]: next } : rest));
+                        setAnnouncement(`Template, ${slot.label}: ${next ? MEANING[next] : "no answer"}`);
+                      }}
+                    >
+                      <span>
+                        {slot.label} {answer && SYMBOL[answer]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </span>
+              <button type="button" className="toggle" aria-disabled={!templateSet} onClick={() => templateSet && applyTemplate()}>
+                Apply to {scope.word}
+              </button>
+              {undo && (
+                <button
+                  type="button"
+                  className="toggle undo"
+                  onClick={() => {
+                    // Only times still offered: the launch window may have been edited since.
+                    onChange(offeredOnly(schedule, undo.value));
+                    setUndo(null);
+                    setAnnouncement(`Template undone for ${undo.what}`);
+                  }}
+                >
+                  Undo
+                </button>
+              )}
+            </div>
+            <p className="qf-hint muted">
+              Set the times you can usually make, then apply them to {scope.word}. Times left blank are cleared.
+            </p>
+          </div>
+        </div>
       )}
       <div className="months">
         {monthsBetween(schedule.start, schedule.end).map((month) => (
@@ -232,40 +394,61 @@ export function AvailabilityPicker({
                   const inside = day >= schedule.start && day <= schedule.end;
                   const offered = inside ? slotsOn(schedule, day) : [];
                   const left = inside && !offered.length;
+                  const together = dayAnswer(day);
                   return (
                     <div
                       key={day}
-                      className={`day${inside ? "" : " outside"}${left ? " left-out" : ""}${day === now ? " today" : ""}`}
+                      className={`day${inside ? "" : " outside"}${left ? " left-out" : ""}${day === now ? " today" : ""}${
+                        // Shows which days the quick-fill buttons change, when that isn't all of them.
+                        !disabled && scope.key !== "all" && offered.length && scope.match(day) ? " in-scope" : ""
+                      }`}
                       // Placed by row and column, so each row's week toggle can sit at its end.
                       style={{ gridColumn: ((month.blanks + i) % 7) + 1, gridRow: Math.floor((month.blanks + i) / 7) + 2 }}
                       title={left ? "Not offered" : undefined}
                     >
-                      <span>
-                        {Number(day.slice(8))}
-                        {left && <span className="sr-only"> (not offered)</span>}
-                      </span>
-                      {offered.map((slot) => {
-                        const answer = value[day]?.[slot.id];
-                        const { yes = 0, maybe = 0 } = schedule.others[day]?.[slot.id] ?? {};
-                        const mine = answer ? MEANING[answer] : "no answer";
-                        const others = yes || maybe ? `. Others: ${yes} yes, ${maybe} maybe` : "";
-                        return (
-                          <button
-                            key={slot.id}
-                            type="button"
-                            aria-disabled={disabled}
-                            className={`slot ${answer ?? ""}`}
-                            title={slotName(slot)}
-                            aria-label={`${formatDay(day)}, ${slot.label}: ${mine}${others}`}
-                            onClick={() => !disabled && cycle(day, slot)}
-                          >
-                            <span>
-                              {short[slot.id]} {answer && SYMBOL[answer]}
-                            </span>
-                            {yes + maybe > 0 && <small>{yes + maybe}</small>}
-                          </button>
-                        );
-                      })}
+                      {offered.length && !disabled ? (
+                        <button
+                          type="button"
+                          className="day-cycle"
+                          title="Change every time on this day"
+                          aria-label={`${formatDay(day)}, every time: ${
+                            together === "mixed" ? "mixed" : together === "none" ? "no answer" : MEANING[together]
+                          }`}
+                          onClick={() => cycleDay(day)}
+                        >
+                          {Number(day.slice(8))}
+                        </button>
+                      ) : (
+                        <span>
+                          {Number(day.slice(8))}
+                          {left && <span className="sr-only"> (not offered)</span>}
+                        </span>
+                      )}
+                      {offered.length > 0 &&
+                        // Every time keeps its row, so a time a day doesn't offer leaves a gap.
+                        schedule.slots.map((slot) => {
+                          if (!offered.includes(slot)) return <span key={slot.id} className="slot-gap" aria-hidden="true" />;
+                          const answer = value[day]?.[slot.id];
+                          const { yes = 0, maybe = 0 } = schedule.others[day]?.[slot.id] ?? {};
+                          const mine = answer ? MEANING[answer] : "no answer";
+                          const others = yes || maybe ? `. Others: ${yes} yes, ${maybe} maybe` : "";
+                          return (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              aria-disabled={disabled}
+                              className={`slot ${answer ?? ""}`}
+                              title={slotName(slot)}
+                              aria-label={`${formatDay(day)}, ${slot.label}: ${mine}${others}`}
+                              onClick={() => !disabled && cycle(day, slot)}
+                            >
+                              <span>
+                                {short[slot.id]} {answer && SYMBOL[answer]}
+                              </span>
+                              {yes + maybe > 0 && <small>{yes + maybe}</small>}
+                            </button>
+                          );
+                        })}
                     </div>
                   );
                 }),

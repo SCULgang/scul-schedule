@@ -90,6 +90,25 @@ it("starts from your newest other answers that fall inside the dates", () => {
   expect(previousAnswers({ ...base, slots: WHOLE_DAY }, [base, older])).toBeNull();
 });
 
+it("carries answers over by a time's hours, not its id or position", () => {
+  // The same ids as THREE_PARTS, with other hours: nothing carries over.
+  const moved = THREE_PARTS.map((s) => ({ ...s, start: "08:00", end: "09:00" }));
+  const older = { ...base, id: "b", title: "Older", mine: { [DAY]: { morning: "yes" as const, night: "no" as const } } };
+  expect(previousAnswers({ ...base, slots: moved }, [base, older])).toBeNull();
+  // Other ids, in another order, with the same hours: each answer follows its hours.
+  const reordered = [
+    { id: "t1", label: "Evening ride", start: "17:00", end: "22:00" },
+    { id: "t2", label: "Early", start: "07:00", end: "12:00" },
+  ];
+  expect(previousAnswers({ ...base, slots: reordered }, [base, older])?.availability).toEqual({
+    [DAY]: { t1: "no", t2: "yes" },
+  });
+  // A time without hours matches by name.
+  const allDay = { ...base, id: "d", slots: WHOLE_DAY, mine: { [DAY]: { all: "maybe" as const } } };
+  const renamed = [{ id: "x", label: "all day", start: null, end: null }];
+  expect(previousAnswers({ ...base, slots: renamed }, [allDay])?.availability).toEqual({ [DAY]: { x: "maybe" } });
+});
+
 it("drops answers to times that aren't offered", () => {
   const schedule = { ...base, days: { [DAY]: ["night"], "2026-12-06": [] } };
   const answers: Availability = {

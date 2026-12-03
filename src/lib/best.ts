@@ -1,4 +1,4 @@
-import { type Availability, type Schedule, slotsOn } from "./api";
+import { type Availability, type Schedule, slotsOn, type TimeSlot } from "./api";
 import { daysBetween } from "./dates";
 
 export interface Candidate {
@@ -50,13 +50,36 @@ export function offeredOnly(schedule: Pick<Schedule, "start" | "end" | "slots" |
 }
 
 /**
- * Your answers from the newest other schedule that has any for times this one offers, to start
- * from. Null when there are none.
+ * What makes two schedules' times the same time: their hours, or for a time without hours, its
+ * name. Ids can't be trusted: a time keeps its id when its hours are edited, and presets reuse
+ * theirs.
+ */
+const sameTime = (slot: TimeSlot) =>
+  slot.start && slot.end ? `${slot.start}-${slot.end}${slot.overnight ? "+1" : ""}` : `name:${slot.label.trim().toLowerCase()}`;
+
+/** Answers given to another schedule, moved onto this schedule's times that match them. */
+function carriedOver(schedule: Pick<Schedule, "slots">, other: Pick<Schedule, "slots" | "mine">): Availability {
+  const moved: Availability = {};
+  for (const [day, answers] of Object.entries(other.mine)) {
+    for (const [id, answer] of Object.entries(answers)) {
+      const from = other.slots.find((s) => s.id === id);
+      if (!from) continue;
+      for (const to of schedule.slots.filter((s) => sameTime(s) === sameTime(from))) {
+        (moved[day] ??= {})[to.id] = answer;
+      }
+    }
+  }
+  return moved;
+}
+
+/**
+ * Your answers from the newest other schedule that has any for the same times (by hours, not
+ * position) on days this one offers, to start from. Null when there are none.
  */
 export function previousAnswers(schedule: Schedule, all: Schedule[]) {
   for (const other of all) {
     if (other.id === schedule.id) continue;
-    const inRange = offeredOnly(schedule, other.mine);
+    const inRange = offeredOnly(schedule, carriedOver(schedule, other));
     if (Object.keys(inRange).length) return { from: other.title, availability: inRange };
   }
   return null;

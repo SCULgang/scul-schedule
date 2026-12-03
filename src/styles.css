@@ -559,8 +559,8 @@ button.toggle.off {
   color: var(--muted);
 }
 /* In the picker, off just means not set yet. */
-.bulk button.toggle.off,
-.bulk button.toggle.clear {
+.quick-fill button.toggle.off,
+.quick-fill button.toggle.clear {
   border-style: solid;
   color: inherit;
 }
@@ -735,4 +735,146 @@ button.week-toggle:disabled {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The picker's quick-fill panel: one labelled row each for which days, toggles and a template. */
+.quick-fill {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.6rem 0.75rem;
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0a110a;
+}
+.qf-row {
+  display: contents;
+}
+.qf-label {
+  padding-top: 0.35rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.qf-controls,
+.template {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.qf-controls button,
+.segmented button {
+  padding: 0.25rem 0.65rem;
+  font-size: 0.9rem;
+}
+.qf-hint {
+  grid-column: 2;
+  margin: -0.35rem 0 0;
+  font-size: 0.85rem;
+}
+.segmented {
+  display: inline-flex;
+  justify-self: start;
+}
+.segmented button {
+  border-radius: 0;
+}
+.segmented button + button {
+  margin-left: -1px;
+}
+.segmented button:first-child {
+  border-radius: 999px 0 0 999px;
+}
+.segmented button:last-child {
+  border-radius: 0 999px 999px 0;
+}
+.segmented button[aria-pressed="true"] {
+  position: relative;
+  background: rgb(0 217 0 / 0.12);
+}
+.template .slot {
+  min-width: 4.5rem;
+  padding: 0 0.5rem;
+  font-size: 0.85rem;
+}
+button.toggle.undo {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+@media (max-width: 600px) {
+  .quick-fill {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qf-label {
+    padding-top: 0;
+  }
+  .qf-hint {
+    grid-column: 1;
+    margin: 0;
+  }
+}
+/* A date in the picker: pressing it changes every time on that day. */
+button.day-cycle {
+  justify-self: start;
+  min-width: 1.75rem;
+  padding: 0 0.3rem;
+  border-color: transparent;
+  background: none;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: left;
+}
+button.day-cycle:hover {
+  border-color: var(--green);
+}
+/* Where a day doesn't offer a time: kept empty, so every time stays in its row. */
+.slot-gap {
+  min-height: 1.75rem;
+}
+/* Managers' results: one collapsed line per day, opened to see its options and who can make them. */
+.result-days {
+  display: grid;
+  gap: 0.4rem;
+}
+.result-day {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.result-day.chosen {
+  border-color: var(--green);
+}
+.result-day > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0.6rem;
+}
+.result-day > summary::before {
+  content: "▸ " / "";
+  color: var(--muted);
+}
+.result-day[open] > summary::before {
+  content: "▾ " / "";
+}
+.result-day > summary::-webkit-details-marker {
+  display: none;
+}
+.result-day > summary {
+  list-style: none;
+}
+.result-day .badge {
+  margin-left: 0;
+}
+.result-day .candidates {
+  margin: 0;
+  padding: 0 0.6rem 0.6rem;
+}
+.day.in-scope {
+  border-color: rgb(0 238 238 / 0.55);
+  background: rgb(0 238 238 / 0.06);
 }

@@ -10,14 +10,22 @@ phones) has your name, Logout, and links to scul.org, your profile there, Missio
 BBS and HAL. Times are shown in 24-hour form.
 
 - **Pilots** (any of those groups, Cadets included) sign in with scul.org, see the open launch
-  windows they can fill out, and mark each time offered yes, maybe or no. Toggles fill in yes
-  for every one of a time (every morning, say), or yes or no for everything, and pressing one
-  again takes those answers away. A tab on the side of each calendar row clears that week, and
-  pressing it again puts the answers back. Clear all asks first.
+  windows they can fill out, and mark each time offered yes, maybe or no. Pressing a date moves
+  every time on that day along together. Each time keeps its row on every day, so on a day that
+  offers only some times, the others leave a gap. A quick-fill panel above the calendar works on
+  **every day**, or only **weekdays** or **weekends** (which it highlights):
+  - toggles fill in yes or no for everything, or yes for every one of a time (every morning,
+    say), and pressing one again takes those answers away. Clear empties those days, after asking.
+  - a **template**: answers for each time that apply to all those days at once, with an Undo.
+
+  A tab on the side of each calendar row clears that week, and pressing it again puts the
+  answers back.
   A launch window they haven't answered yet starts filled in from their answers to the newest
-  other launch window with answers for the same days and times. That's only a starting point: it
-  isn't saved, and nobody sees it, until they press save. The launch window is marked "Not saved
-  yet" (as is any with changes that aren't saved), and the browser asks before leaving the page.
+  other launch window with answers for the same days and times. Times are matched by their hours
+  (or by name, for times without hours), not by their place in the list. That's only a starting
+  point: it isn't saved, and nobody sees it, until they press save. The launch window is marked
+  "Not saved yet" (as is any with changes that aren't saved), and the browser asks before leaving
+  the page.
 - Launch windows start collapsed, with a badge saying whether they still need answers, have been
   answered, have unsaved changes, or changed since you last saved. Once a picked time has ended
   (in SCUL's time zone), the launch window moves to the collapsed **Past launch windows**
@@ -45,7 +53,8 @@ BBS and HAL. Times are shown in 24-hour form.
   removed.
 
 Managers see every option (a day and time) that **more than half of the pilots who responded**
-can make, and who those pilots are, then pick one. They can also pick an option that isn't on
+can make, and who those pilots are, then pick one. Options are grouped by day, best day first,
+each collapsed to one line until opened. They can also pick an option that isn't on
 that list. Times without hours go into calendars as all-day events; overnight times end the next
 morning.
 

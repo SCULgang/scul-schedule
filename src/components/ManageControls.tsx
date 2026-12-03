@@ -40,16 +40,36 @@ export function ManageControls({
         everyone has to be free. Picking an option stops answers changing.
       </p>
       {best.length ? (
-        <ul className="candidates">
-          {best.map((c) => (
-            <li key={`${c.day}-${c.slot}`} className={isChosen(c) ? "chosen" : ""}>
-              <Who schedule={schedule} candidate={c} total={responses.length} />
-              <button type="button" disabled={busy || isChosen(c)} onClick={() => pick(c)}>
-                {isChosen(c) ? "Picked" : "Pick this option"}
-              </button>
-            </li>
-          ))}
-        </ul>
+        // Grouped by day, best day first, each collapsed to one line until opened.
+        <div className="result-days">
+          {byDay(best).map(({ day, options }) => {
+            const top = options[0];
+            const picked = options.some(isChosen);
+            const available = top.yes.length + top.maybe.length;
+            return (
+              <details key={day} className={`result-day${picked ? " chosen" : ""}`} open={picked || undefined}>
+                <summary>
+                  <strong>{formatDay(day)}</strong>
+                  <span className="muted">
+                    {options.length} option{options.length === 1 ? "" : "s"} · best: {findSlot(schedule, top.slot).label},{" "}
+                    {available} of {responses.length}
+                  </span>
+                  {picked && <span className="badge filled">Picked</span>}
+                </summary>
+                <ul className="candidates">
+                  {options.map((c) => (
+                    <li key={c.slot} className={isChosen(c) ? "chosen" : ""}>
+                      <Who schedule={schedule} candidate={c} total={responses.length} showDay={false} />
+                      <button type="button" disabled={busy || isChosen(c)} onClick={() => pick(c)}>
+                        {isChosen(c) ? "Picked" : "Pick this option"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            );
+          })}
+        </div>
       ) : (
         <p>{responses.length ? "No option works for more than half of them yet." : "Nobody has responded yet."}</p>
       )}
@@ -177,13 +197,32 @@ export function DeleteButton({
   );
 }
 
+/** Options grouped by day, keeping their order: each day comes where its best option did. */
+function byDay(options: Candidate[]) {
+  const days = new Map<string, Candidate[]>();
+  for (const c of options) days.set(c.day, [...(days.get(c.day) ?? []), c]);
+  return [...days].map(([day, options]) => ({ day, options }));
+}
+
 /** A time, how many can make it, and who. */
-function Who({ schedule, candidate: c, total }: { schedule: Schedule; candidate: Candidate; total: number }) {
+function Who({
+  schedule,
+  candidate: c,
+  total,
+  showDay = true,
+}: {
+  schedule: Schedule;
+  candidate: Candidate;
+  total: number;
+  /** Off inside a day's group, which already names it. */
+  showDay?: boolean;
+}) {
   const available = c.yes.length + c.maybe.length;
   return (
     <div>
       <strong>
-        {formatDay(c.day)} · {slotName(findSlot(schedule, c.slot))}
+        {showDay && <>{formatDay(c.day)} · </>}
+        {slotName(findSlot(schedule, c.slot))}
       </strong>{" "}
       {total > 0 && (
         <span>
