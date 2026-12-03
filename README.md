@@ -21,8 +21,10 @@ BBS and HAL. Times are shown in 24-hour form.
   A tab on the side of each calendar row clears that week, and pressing it again puts the
   answers back.
   A launch window they haven't answered yet starts filled in from their answers to the newest
-  other launch window with answers for the same days and times. Times are matched by their hours
-  (or by name, for times without hours), not by their place in the list. That's only a starting
+  other launch window with answers for the same days and times. Times are matched by their hours,
+  not by their place in the list: a time takes the answer to the same hours or, failing that, to
+  the shortest earlier time it fits inside (yes to 07:00–12:00 is yes to 08:00–10:00, but not the
+  other way round). Times without hours match by name. That's only a starting
   point: it isn't saved, and nobody sees it, until they press save. The launch window is marked
   "Not saved yet" (as is any with changes that aren't saved), and the browser asks before leaving
   the page.

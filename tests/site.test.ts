@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { abbreviations } from "../src/components/AvailabilityPicker";
 import { byLastFlown } from "../src/components/PilotPicker";
 import { type Answer, type Availability, type Schedule, THREE_PARTS, WHOLE_DAY } from "../src/lib/api";
-import { bestTimes, offeredOnly, previousAnswers } from "../src/lib/best";
+import { bestTimes, carriedOver, offeredOnly, previousAnswers } from "../src/lib/best";
 import { googleCalendarLink, toIcs } from "../src/lib/calendar";
 import { daysBetween, hasPassed, monthsBetween, slotHours, weekOf } from "../src/lib/dates";
 
@@ -91,9 +91,13 @@ it("starts from your newest other answers that fall inside the dates", () => {
 });
 
 it("carries answers over by a time's hours, not its id or position", () => {
-  // The same ids as THREE_PARTS, with other hours: nothing carries over.
-  const moved = THREE_PARTS.map((s) => ({ ...s, start: "08:00", end: "09:00" }));
   const older = { ...base, id: "b", title: "Older", mine: { [DAY]: { morning: "yes" as const, night: "no" as const } } };
+  // The same ids as THREE_PARTS, with hours none of the answered times contain: nothing carries over.
+  const moved = [
+    { id: "morning", label: "Morning", start: "06:00", end: "08:00" },
+    { id: "day", label: "Day", start: "13:00", end: "15:00" },
+    { id: "night", label: "Night", start: "21:00", end: "23:00" },
+  ];
   expect(previousAnswers({ ...base, slots: moved }, [base, older])).toBeNull();
   // Other ids, in another order, with the same hours: each answer follows its hours.
   const reordered = [
@@ -107,6 +111,43 @@ it("carries answers over by a time's hours, not its id or position", () => {
   const allDay = { ...base, id: "d", slots: WHOLE_DAY, mine: { [DAY]: { all: "maybe" as const } } };
   const renamed = [{ id: "x", label: "all day", start: null, end: null }];
   expect(previousAnswers({ ...base, slots: renamed }, [allDay])?.availability).toEqual({ [DAY]: { x: "maybe" } });
+});
+
+it("carries an answer over to a shorter time inside an answered one, but not to a longer one", () => {
+  const older = { ...base, id: "b", title: "Older", mine: { [DAY]: { morning: "yes" as const, night: "no" as const } } };
+  const inside = [
+    { id: "a", label: "Coffee", start: "08:00", end: "10:00" },
+    { id: "b", label: "Dinner", start: "18:00", end: "20:00" },
+    // Runs past Morning's end, and starts before Night.
+    { id: "c", label: "Brunch", start: "11:00", end: "13:00" },
+    { id: "d", label: "Long", start: "06:00", end: "13:00" },
+  ];
+  expect(carriedOver({ slots: inside }, older)).toEqual({ [DAY]: { a: "yes", b: "no" } });
+  // Overnight: 23:00–02:00 sits inside 22:00–04:00 overnight, not inside 22:00–23:59.
+  const late = { ...base, slots: [
+    { id: "n", label: "Night shift", start: "22:00", end: "04:00", overnight: true as const },
+    { id: "e", label: "Evening", start: "22:00", end: "23:59" },
+  ], mine: { [DAY]: { n: "maybe" as const } } };
+  expect(carriedOver({ slots: [{ id: "x", label: "Late", start: "23:00", end: "02:00", overnight: true }] }, late)).toEqual({
+    [DAY]: { x: "maybe" },
+  });
+});
+
+it("prefers the same hours, then the closest wider time, then the more hopeful answer", () => {
+  const slots = [
+    { id: "wide", label: "Daytime", start: "06:00", end: "18:00" },
+    { id: "am", label: "Morning", start: "07:00", end: "12:00" },
+    { id: "am2", label: "Early ride", start: "07:00", end: "12:00" },
+  ];
+  const to = (start: string, end: string) => ({ slots: [{ id: "x", label: "X", start, end }] });
+  const mine = (answers: Record<string, "yes" | "maybe" | "no">) => ({ slots, mine: { [DAY]: answers } });
+  // Exact hours beat a wider time.
+  expect(carriedOver(to("07:00", "12:00"), mine({ wide: "yes", am: "no" }))).toEqual({ [DAY]: { x: "no" } });
+  // The closest wider time beats a wider one.
+  expect(carriedOver(to("08:00", "10:00"), mine({ wide: "no", am: "maybe" }))).toEqual({ [DAY]: { x: "maybe" } });
+  // Two times with the same hours: the more hopeful answer, whatever their order.
+  expect(carriedOver(to("08:00", "10:00"), mine({ am: "no", am2: "yes" }))).toEqual({ [DAY]: { x: "yes" } });
+  expect(carriedOver(to("08:00", "10:00"), mine({ am2: "yes", am: "no" }))).toEqual({ [DAY]: { x: "yes" } });
 });
 
 it("drops answers to times that aren't offered", () => {
