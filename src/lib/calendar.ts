@@ -7,8 +7,10 @@ function times(schedule: Schedule) {
   const { chosen } = schedule;
   if (!chosen) throw new Error("No date has been picked");
   const day = chosen.day.replaceAll("-", "");
-  const { start, end } = findSlot(schedule, chosen.slot);
-  if (start && end) return { allDay: false, start: `${day}T${start.replace(":", "")}00`, end: `${day}T${end.replace(":", "")}00` };
+  const { start, end, overnight } = findSlot(schedule, chosen.slot);
+  // An overnight time ends the next day.
+  const endDay = overnight ? addDays(chosen.day, 1).replaceAll("-", "") : day;
+  if (start && end) return { allDay: false, start: `${day}T${start.replace(":", "")}00`, end: `${endDay}T${end.replace(":", "")}00` };
   return { allDay: true, start: day, end: addDays(chosen.day, 1).replaceAll("-", "") };
 }
 

@@ -1,16 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Availability } from "../lib/api";
 import type { Call } from "../App";
 import type { Dashboard, Schedule } from "../lib/api";
 import { offeredOnly, previousAnswers } from "../lib/best";
 import { downloadIcs, googleCalendarLink } from "../lib/calendar";
 import { findSlot, formatDay, slotName } from "../lib/dates";
+import { shareLink } from "../lib/share";
 import { AvailabilityPicker } from "./AvailabilityPicker";
-import { ManageControls } from "./ManageControls";
+import { DeleteButton, ManageControls } from "./ManageControls";
 import { Notice, useAction } from "./ui";
 
 const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  new Date(iso).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
 
 /** Whether two sets of answers are the same, whatever order they're in. */
 const sameAnswers = (a: Availability, b: Availability) => {
@@ -36,20 +43,27 @@ export function ScheduleCard({
   schedule,
   dashboard,
   call,
+  focused = false,
 }: {
   schedule: Schedule;
   dashboard: Dashboard;
   call: Call;
+  /** Opened by a share link: starts open, and scrolls into view. */
+  focused?: boolean;
 }) {
   const { chosen, invitees, respondents } = schedule;
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (focused) ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focused]);
   const waiting = invitees?.filter((p) => !p.responded) ?? [];
   const active = schedule.status === "open" || schedule.status === "scheduled";
-  // Answers changed here, or filled in from another scheduler, but not saved.
+  // Answers changed here, or filled in from another launch window, but not saved.
   const [unsaved, setUnsaved] = useState(false);
   const badge = standing(schedule, unsaved);
   return (
-    // Starts closed: the badges say which need you.
-    <details className={`card${badge ? ` ${badge.key}` : ""}`}>
+    // Starts closed, unless a share link opened it: the badges say which need you.
+    <details ref={ref} open={focused || undefined} className={`card${badge ? ` ${badge.key}` : ""}${focused ? " focused" : ""}`}>
       <summary>
         <h3>{schedule.title}</h3>
         <span className="muted">
@@ -60,6 +74,7 @@ export function ScheduleCard({
               : `${formatDay(schedule.start)} – ${formatDay(schedule.end)}`}
         </span>
         {badge && <span className={`badge ${badge.key}`}>{badge.label}</span>}
+        <ShareButton id={schedule.id} />
       </summary>
       <p className="muted">
         Created by {schedule.createdBy.id === dashboard.me.id ? "you" : schedule.createdBy.name}
@@ -98,9 +113,14 @@ export function ScheduleCard({
         <MyAvailability schedule={schedule} all={dashboard.schedules} call={call} onUnsaved={setUnsaved} />
       )}
       {!schedule.invited && schedule.canManage && (
-        <p className="muted">You manage this scheduler but aren't one of the pilots filling it out.</p>
+        <p className="muted">You manage this launch window but aren't one of the pilots filling it out.</p>
       )}
       {schedule.canManage && active && <ManageControls schedule={schedule} roster={dashboard.roster} call={call} />}
+      {schedule.canManage && !active && (
+        <div className="row">
+          <DeleteButton schedule={schedule} call={call} />
+        </div>
+      )}
     </details>
   );
 }
@@ -141,7 +161,7 @@ function MyAvailability({
       <h4>When can you make it?</h4>
       {schedule.changedSinceSaved && schedule.editedAt && (
         <Notice>
-          This scheduler was changed on {when(schedule.editedAt)}
+          This launch window was changed on {when(schedule.editedAt)}
           {!schedule.savedAt
             ? ", after you answered"
             : when(schedule.savedAt) === when(schedule.editedAt)
@@ -188,5 +208,42 @@ function MyAvailability({
       </div>
       {error && <Notice error>{error}</Notice>}
     </section>
+  );
+}
+
+/**
+ * Copies a link that opens this launch window, after signing in if need be. It sits in the
+ * card's summary, so its clicks mustn't also open or close the card.
+ */
+function ShareButton({ id }: { id: string }) {
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const link = shareLink(id);
+  useEffect(() => {
+    if (copied !== "yes") return;
+    const t = setTimeout(() => setCopied(null), 2500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <span className="share" onClick={(e) => e.preventDefault()} onKeyDown={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className={copied === "yes" ? "copied" : ""}
+        onClick={() =>
+          navigator.clipboard.writeText(link).then(
+            () => setCopied("yes"),
+            () => setCopied("failed"),
+          )
+        }
+      >
+        {copied === "yes" ? "✓ Link copied" : "🔗 Copy share link"}
+      </button>
+      {/* Without clipboard access, show the link to copy by hand. */}
+      {copied === "failed" && (
+        <input readOnly aria-label="Share link" value={link} onFocus={(e) => e.currentTarget.select()} autoFocus />
+      )}
+      <span role="status" className="sr-only">
+        {copied === "yes" ? "Share link copied" : ""}
+      </span>
+    </span>
   );
 }

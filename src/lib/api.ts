@@ -18,7 +18,7 @@ export async function request<Op extends keyof Operations>(
   args: Operations[Op]["args"],
   token?: string,
 ): Promise<Operations[Op]["result"]> {
-  if (!API_URL) throw new RequestError(0, "The scheduler isn't connected to its API yet (VITE_API_URL).");
+  if (!API_URL) throw new RequestError(0, "Launch Window isn't connected to its API yet (VITE_API_URL).");
   let res: Response;
   try {
     res = await fetch(API_URL, {
@@ -27,7 +27,7 @@ export async function request<Op extends keyof Operations>(
       body: JSON.stringify({ ...args, op }),
     });
   } catch {
-    throw new RequestError(0, "Couldn't reach the scheduler. Check your connection and try again.");
+    throw new RequestError(0, "Couldn't reach Launch Window. Check your connection and try again.");
   }
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new RequestError(res.status, body?.error ?? `Something went wrong (${res.status}).`);

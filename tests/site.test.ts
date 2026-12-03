@@ -123,8 +123,8 @@ describe("dates", () => {
   });
 
   it("shows the slot hours", () => {
-    expect(THREE_PARTS.map(slotHours)).toEqual(["7 AM–12 PM", "12 PM–5 PM", "5 PM–10 PM"]);
-    expect(slotHours({ id: "x", label: "x", start: "18:30", end: "23:45" })).toBe("6:30 PM–11:45 PM");
+    expect(THREE_PARTS.map(slotHours)).toEqual(["07:00–12:00", "12:00–17:00", "17:00–22:00"]);
+    expect(slotHours({ id: "x", label: "x", start: "18:30", end: "23:45" })).toBe("18:30–23:45");
     expect(slotHours(WHOLE_DAY[0])).toBe("");
   });
 
@@ -142,6 +142,19 @@ it("exports the whole slot in SCUL's time zone", () => {
   expect(toIcs({ ...picked, title: "C:\\temp" })).toContain("SUMMARY:C:\\\\temp\r\n");
   for (const line of ics.split("\r\n")) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
   expect(new URL(googleCalendarLink(picked)).searchParams.get("dates")).toBe("20261205T170000/20261205T220000");
+});
+
+it("ends an overnight time the next day: in exports, its hours and when it's past", () => {
+  const late = { id: "late", label: "Late", start: "22:00", end: "04:00", overnight: true as const };
+  const picked = { ...base, slots: [late], chosen: { day: DAY, slot: "late" } };
+  expect(slotHours(late)).toBe("22:00–04:00 overnight");
+  const ics = toIcs(picked);
+  expect(ics).toContain("DTSTART;TZID=America/New_York:20261205T220000\r\n");
+  expect(ics).toContain("DTEND;TZID=America/New_York:20261206T040000\r\n");
+  expect(new URL(googleCalendarLink(picked)).searchParams.get("dates")).toBe("20261205T220000/20261206T040000");
+  // 3:59 AM and 4:00 AM in New York the next morning.
+  expect(hasPassed(picked, new Date("2026-12-06T08:59:00Z"))).toBe(false);
+  expect(hasPassed(picked, new Date("2026-12-06T09:00:00Z"))).toBe(true);
 });
 
 it("exports a time slot without hours as an all-day event", () => {

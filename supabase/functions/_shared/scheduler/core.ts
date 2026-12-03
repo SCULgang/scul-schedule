@@ -133,12 +133,20 @@ function parseSlots(value: unknown): TimeSlot[] {
     }
     const label = parseText(slot.label, MAX_SLOT_LABEL, "time's name");
     if (!label) throw bad("Give every time a name.");
-    const { start = null, end = null } = slot;
-    if (start === null && end === null) return { id: slot.id, label, start, end };
+    const { start = null, end = null, overnight = false } = slot;
+    if (typeof overnight !== "boolean") throw bad("Those times aren't valid.");
+    if (start === null && end === null) {
+      if (overnight) throw bad(`Give “${label}” hours to make it overnight.`);
+      return { id: slot.id, label, start, end };
+    }
     if (typeof start !== "string" || typeof end !== "string" || !TIME.test(start) || !TIME.test(end)) {
       throw bad(`Give “${label}” both a start and an end time, or neither.`);
     }
-    if (end <= start) throw bad(`“${label}” ends before it starts.`);
+    if (overnight) {
+      if (end >= start) throw bad(`“${label}” is overnight, so it has to end earlier in the day than it starts.`);
+      return { id: slot.id, label, start, end, overnight: true };
+    }
+    if (end <= start) throw bad(`“${label}” ends before it starts. Make it overnight if it ends the next day.`);
     return { id: slot.id, label, start, end };
   });
   if (new Set(slots.map((s) => s.id)).size < slots.length) throw bad("Those times aren't valid.");
@@ -624,6 +632,19 @@ const changeStatus = (
     return null;
   });
 
+/** Deletes a schedule and everything that belongs to it, whatever its status. */
+async function remove(db: Db, me: PilotRow, args: Record<string, unknown>) {
+  const id = parseId(args.id);
+  await db.transaction().execute(async (trx) => {
+    await lockSchedule(trx, me, id, "open", "scheduled", "done", "cancelled");
+    await trx.deleteFrom("scheduler_answer").where("schedule_id", "=", id).execute();
+    await trx.deleteFrom("scheduler_response").where("schedule_id", "=", id).execute();
+    await trx.deleteFrom("scheduler_invitee").where("schedule_id", "=", id).execute();
+    await trx.deleteFrom("scheduler_schedule").where("id", "=", id).execute();
+  });
+  return null;
+}
+
 type Handler = (db: Db, me: PilotRow, args: Record<string, unknown>) => Promise<unknown>;
 
 /** Every operation that needs a session, except signOut. Each checks who may run it. */
@@ -659,6 +680,7 @@ const operations: Record<
       throw bad("A scheduler can only be finished as done or cancelled.");
     },
   },
+  delete: { writes: true, run: remove },
 };
 
 export async function signOut(db: Db, token: string) {

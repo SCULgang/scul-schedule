@@ -27,16 +27,19 @@ export const formatDay = (day: string) =>
     timeZone: "UTC",
   });
 
-/** "07:00" → "7 AM", "17:30" → "5:30 PM" */
+/** 24-hour: "7:00" → "07:00", "17:30" → "17:30" */
 export function formatTime(time: string) {
   const [h, m] = time.split(":").map(Number);
-  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+  return `${String(h).padStart(2, "0")}:${String(m || 0).padStart(2, "0")}`;
 }
 
-/** "7 AM–12 PM", or "" for a slot with no particular time. */
-export const slotHours = (slot: TimeSlot) => (slot.start && slot.end ? `${formatTime(slot.start)}–${formatTime(slot.end)}` : "");
+/** "07:00–12:00", "22:00–04:00 overnight", or "" for a slot with no particular time. */
+export const slotHours = (slot: TimeSlot) =>
+  slot.start && slot.end
+    ? `${formatTime(slot.start)}–${formatTime(slot.end)}${slot.overnight ? " overnight" : ""}`
+    : "";
 
-/** "Morning (7 AM–12 PM)" or "All day". */
+/** "Morning (07:00–12:00)" or "All day". */
 export const slotName = (slot: TimeSlot) => (slotHours(slot) ? `${slot.label} (${slotHours(slot)})` : slot.label);
 
 /** The schedule's slot with this id. Old answers can name one it no longer has. */
@@ -48,8 +51,11 @@ export function hasPassed(schedule: { chosen: { day: string; slot: string } | nu
   if (!schedule.chosen) return false;
   const day = now.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
   const time = now.toLocaleTimeString("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const end = findSlot(schedule, schedule.chosen.slot).end ?? "24:00";
-  return schedule.chosen.day < day || (schedule.chosen.day === day && end <= time);
+  const slot = findSlot(schedule, schedule.chosen.slot);
+  // An overnight time ends the next day.
+  const endDay = slot.overnight ? addDays(schedule.chosen.day, 1) : schedule.chosen.day;
+  const end = slot.end ?? "24:00";
+  return endDay < day || (endDay === day && end <= time);
 }
 
 /** The Sunday-to-Saturday week a day is in, by its Sunday. */

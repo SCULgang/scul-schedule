@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type Answer, type Availability, type Schedule, slotsOn, type TimeSlot } from "../lib/api";
-import { addDays, daysBetween, formatDay, monthsBetween, slotHours, slotName, today, weekOf } from "../lib/dates";
+import { daysBetween, formatDay, monthsBetween, slotHours, slotName, today } from "../lib/dates";
 
 const NEXT: Record<Answer | "none", Answer | undefined> = { none: "yes", yes: "maybe", maybe: "no", no: undefined };
 const SYMBOL: Record<Answer, string> = { yes: "✓", maybe: "?", no: "✗" };
@@ -41,6 +41,13 @@ export function abbreviations(slots: TimeSlot[]): Record<string, string> {
   return Object.fromEntries(slots.map((s, i) => [s.id, final[i]]));
 }
 
+/** A month's days in calendar rows, Sunday to Saturday. */
+const rows = (month: { blanks: number; days: string[] }) => {
+  const out: string[][] = [];
+  month.days.forEach((day, i) => (out[Math.floor((month.blanks + i) / 7)] ??= []).push(day));
+  return out;
+};
+
 /** The answers left after removing some days. */
 const without = (value: Availability, days: string[]) =>
   Object.fromEntries(Object.entries(value).filter(([day]) => !days.includes(day)));
@@ -63,10 +70,8 @@ export function AvailabilityPicker({
   // Read out after each press, as a focused button's new label often isn't.
   const [announcement, setAnnouncement] = useState("");
   const days = daysBetween(schedule.start, schedule.end);
-  const weeks = [...new Set(days.map(weekOf))];
-  const [weekChoice, setWeek] = useState(weeks[0]);
-  // An edit can move the dates out from under the chosen week.
-  const week = weeks.includes(weekChoice) ? weekChoice : weeks[0];
+  // Answers taken away by a week's clear toggle, by the row's first day, so it can put them back.
+  const [cleared, setCleared] = useState<Record<string, Availability>>({});
   const now = today();
   const short = abbreviations(schedule.slots);
 
@@ -81,16 +86,48 @@ export function AvailabilityPicker({
     setAnnouncement(`${formatDay(day)}, ${slot.label}: ${answer ? MEANING[answer] : "no answer"}`);
   };
 
-  /** Gives every offered time the same answer, in one slot or all of them. */
-  const fill = (answer: Answer, only?: TimeSlot) => {
-    const next: Availability = {};
-    for (const day of days) {
-      const offered = slotsOn(schedule, day).filter((s) => !only || s.id === only.id);
-      const answers = { ...value[day], ...Object.fromEntries(offered.map((s) => [s.id, answer])) };
+  /** Every offered time, in one slot or all of them. */
+  const cells = (only?: TimeSlot) =>
+    days.flatMap((day) =>
+      slotsOn(schedule, day)
+        .filter((s) => !only || s.id === only.id)
+        .map((s) => ({ day, slot: s.id })),
+    );
+  /** Whether every offered time (in one slot, or all) has this answer, none does, or some do. */
+  const state = (answer: Answer, only?: TimeSlot) => {
+    const matching = cells(only).filter((c) => value[c.day]?.[c.slot] === answer).length;
+    return matching && matching === cells(only).length ? "on" : matching ? "some" : "off";
+  };
+  /**
+   * A toggle: gives every offered time (in one slot, or all) the same answer, or, when they all
+   * have it already, takes it away again.
+   */
+  const toggleAll = (answer: Answer, only?: TimeSlot) => {
+    const undo = state(answer, only) === "on";
+    const next: Availability = { ...value };
+    for (const { day, slot } of cells(only)) {
+      const answers = { ...next[day] };
+      if (undo) delete answers[slot];
+      else answers[slot] = answer;
       if (Object.keys(answers).length) next[day] = answers;
+      else delete next[day];
     }
     onChange(next);
-    setAnnouncement(`${only ? `Every ${only.label.toLowerCase()}` : "Everything"}: ${MEANING[answer]}`);
+    const what = only ? `Every ${only.label.toLowerCase()}` : "Everything";
+    setAnnouncement(`${what}: ${undo ? "no answer" : MEANING[answer]}`);
+  };
+  const toggleProps = (answer: Answer, only?: TimeSlot) => {
+    const on = state(answer, only);
+    return {
+      type: "button" as const,
+      className: `toggle ${on}`,
+      "aria-pressed": on === "on" ? true : on === "off" ? false : ("mixed" as const),
+      onClick: () => toggleAll(answer, only),
+    };
+  };
+  const mark = (answer: Answer, only?: TimeSlot) => {
+    const on = state(answer, only);
+    return <span aria-hidden="true">{on === "on" ? "✓ " : on === "some" ? "– " : ""}</span>;
   };
 
   const clear = (which: string[], what: string) => {
@@ -102,10 +139,42 @@ export function AvailabilityPicker({
     onChange(without(value, which));
     setAnnouncement(`${what[0].toUpperCase()}${what.slice(1)} cleared`);
   };
-  const weekDays = (sunday: string) => days.filter((d) => d >= sunday && d <= addDays(sunday, 6));
-  const weekName = (sunday: string) => {
-    const inside = weekDays(sunday);
-    return `${formatDay(inside[0])} – ${formatDay(inside[inside.length - 1])}`;
+
+  /**
+   * A toggle on the side of each calendar row: clears that row's answers, then puts them back if
+   * pressed again before any of them are answered anew.
+   */
+  const weekToggle = (row: string[]) => {
+    const inside = row.filter((d) => d >= schedule.start && d <= schedule.end && slotsOn(schedule, d).length);
+    if (!inside.length) return null;
+    const key = inside[0];
+    const name = `${formatDay(inside[0])} – ${formatDay(inside[inside.length - 1])}`;
+    const answered = inside.some((d) => value[d]);
+    const saved = cleared[key];
+    const canUndo = !answered && !!saved && Object.keys(saved).length > 0;
+    return (
+      <button
+        type="button"
+        className={`week-toggle${canUndo ? " undo" : ""}`}
+        aria-pressed={canUndo}
+        disabled={!answered && !canUndo}
+        title={canUndo ? `Put back your answers for ${name}` : `Clear your answers for ${name}`}
+        aria-label={canUndo ? `Undo clearing ${name}` : `Clear ${name}`}
+        onClick={() => {
+          if (canUndo) {
+            onChange({ ...value, ...saved });
+            setCleared(({ [key]: _, ...rest }) => rest);
+            setAnnouncement(`Answers for ${name} put back`);
+          } else {
+            setCleared((c) => ({ ...c, [key]: Object.fromEntries(inside.filter((d) => value[d]).map((d) => [d, value[d]])) }));
+            onChange(without(value, inside));
+            setAnnouncement(`${name} cleared. Press again to undo.`);
+          }
+        }}
+      >
+        {canUndo ? "Undo" : "Clear"}
+      </button>
+    );
   };
 
   return (
@@ -124,48 +193,31 @@ export function AvailabilityPicker({
       </p>
       {!disabled && (
         <>
-          <div className="row">
+          <div className="row bulk">
             {schedule.slots.length > 1 &&
               schedule.slots.map((slot) => (
-                <button key={slot.id} type="button" className="link" onClick={() => fill("yes", slot)}>
-                  ✓ every {slot.label.toLowerCase()}
+                <button key={slot.id} {...toggleProps("yes", slot)}>
+                  {mark("yes", slot)}Yes every {slot.label.toLowerCase()}
                 </button>
               ))}
-            <button type="button" className="link" onClick={() => fill("yes")}>
-              All yes
-            </button>
-            <button type="button" className="link" onClick={() => fill("no")}>
-              All no
-            </button>
-            <button type="button" className="link" onClick={() => clear(days, "every day")}>
+            <button {...toggleProps("yes")}>{mark("yes")}All yes</button>
+            <button {...toggleProps("no")}>{mark("no")}All no</button>
+            <button
+              type="button"
+              className="toggle clear"
+              disabled={!days.some((day) => value[day])}
+              onClick={() => clear(days, "every day")}
+            >
               Clear all
             </button>
           </div>
-          {weeks.length > 1 && (
-            <div className="row">
-              <label className="inline">
-                Week
-                <select value={week} onChange={(e) => setWeek(e.target.value)}>
-                  {weeks.map((w) => (
-                    <option key={w} value={w}>
-                      {weekName(w)}
-                      {weekDays(w).some((d) => value[d]) ? "" : " (no answers)"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" onClick={() => clear(weekDays(week), `the week of ${weekName(week)}`)}>
-                Clear this week
-              </button>
-            </div>
-          )}
         </>
       )}
       <div className="months">
         {monthsBetween(schedule.start, schedule.end).map((month) => (
           <div key={month.key} className="month">
             <h4>{month.title}</h4>
-            <div className="grid">
+            <div className={`grid${disabled ? "" : " with-weeks"}`}>
               {WEEKDAYS.map((name, i) => (
                 // Placing Sunday's heading and the 1st by column lines up the rest.
                 <div key={name} className="weekday" style={{ gridColumn: i + 1 }}>
@@ -180,7 +232,8 @@ export function AvailabilityPicker({
                   <div
                     key={day}
                     className={`day${inside ? "" : " outside"}${left ? " left-out" : ""}${day === now ? " today" : ""}`}
-                    style={i === 0 ? { gridColumnStart: month.blanks + 1 } : undefined}
+                    // Placed by row and column, so each row's week toggle can sit at its end.
+                    style={{ gridColumn: ((month.blanks + i) % 7) + 1, gridRow: Math.floor((month.blanks + i) / 7) + 2 }}
                     title={left ? "Not offered" : undefined}
                   >
                     <span>
@@ -212,6 +265,12 @@ export function AvailabilityPicker({
                   </div>
                 );
               })}
+              {!disabled &&
+                rows(month).map((row, r) => (
+                  <div key={row[0]} className="week-side" style={{ gridColumn: 8, gridRow: r + 2 }}>
+                    {weekToggle(row)}
+                  </div>
+                ))}
             </div>
           </div>
         ))}
