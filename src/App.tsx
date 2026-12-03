@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NewSchedule } from "./components/NewSchedule";
 import { ScheduleCard } from "./components/ScheduleCard";
+import { ScheduleForm } from "./components/ScheduleForm";
 import { Notice } from "./components/ui";
 import { API_URL, type Dashboard, type Operations, RequestError, request } from "./lib/api";
-import { clearToken, finishSignIn, loadToken, logOutOfScul, startSignIn, whoami } from "./lib/auth";
+import { hasPassed } from "./lib/dates";
+import { clearToken, finishSignIn, loadToken, logOutOfScul, SCUL, startSignIn, whoami } from "./lib/auth";
 
 /** Runs an operation, then reloads the dashboard. */
 export type Call = <Op extends keyof Operations>(
@@ -83,32 +84,65 @@ export function App({ assertion, problem }: { assertion: string | null; problem:
   return (
     <>
       <header>
-        <h1>SCUL Schedule</h1>
-        {dashboard && (
-          <p>
-            {dashboard.me.name}
-            {dashboard.me.isAdmin && " (admin)"}{" "}
-            <button type="button" className="link" onClick={logOut}>
-              Log out of scul.org on all devices
-            </button>
-          </p>
-        )}
+        <a href={SCUL}>
+          <img src="/scul-logo.svg" alt="SCUL home" width={180} height={61} />
+        </a>
+        <h1>Scheduler</h1>
       </header>
-      <main>
-        {error && <Notice error>{error}</Notice>}
-        {loading ? (
-          <p role="status">Loading…</p>
-        ) : dashboard ? (
-          <Schedules key={dashboard.me.id} dashboard={dashboard} call={call} />
-        ) : (
-          <SignIn
-            devSignIn={(a) => {
-              setError(null);
-              void start(a);
-            }}
-          />
-        )}
-      </main>
+      <div className="layout">
+        <aside className="side">
+          {dashboard && (
+            <div className="me">
+              <h2>{dashboard.me.name}</h2>
+              {dashboard.me.isAdmin && <span className="muted">Admin</span>}
+              <button
+                type="button"
+                className="link"
+                title="Logs you out of scul.org on every device"
+                onClick={logOut}
+              >
+                Logout
+              </button>
+            </div>
+          )}
+          <nav aria-label="SCUL">
+            <ul>
+              <li>
+                <a href={SCUL}>SCUL.org</a>
+              </li>
+              {dashboard && (
+                <li>
+                  <a href={`${SCUL}/pilots/${dashboard.me.id}`}>My profile</a>
+                </li>
+              )}
+              <li>
+                <a href={`${SCUL}/missioncontrol`}>Mission Control</a>
+              </li>
+              <li>
+                <a href={`${SCUL}/bbs/`}>BBS</a>
+              </li>
+              <li>
+                <a href={`${SCUL}/HAL/`}>HAL</a>
+              </li>
+            </ul>
+          </nav>
+        </aside>
+        <main>
+          {error && <Notice error>{error}</Notice>}
+          {loading ? (
+            <p role="status">Loading…</p>
+          ) : dashboard ? (
+            <Schedules key={dashboard.me.id} dashboard={dashboard} call={call} />
+          ) : (
+            <SignIn
+              devSignIn={(a) => {
+                setError(null);
+                void start(a);
+              }}
+            />
+          )}
+        </main>
+      </div>
     </>
   );
 }
@@ -117,7 +151,7 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
   const [pilot, setPilot] = useState("1");
   return (
     <section>
-      <p>Sign in to see the schedules you're invited to and say when you're free.</p>
+      <p>Sign in to see the schedulers you're invited to and say when you're free.</p>
       <button type="button" className="primary" onClick={startSignIn}>
         Sign in with scul.org
       </button>
@@ -143,16 +177,29 @@ function SignIn({ devSignIn }: { devSignIn: (assertion: string) => void }) {
 }
 
 function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
+  const [creating, setCreating] = useState(false);
   const open = dashboard.schedules.filter((s) => s.status === "open");
-  const scheduled = dashboard.schedules.filter((s) => s.status === "scheduled");
-  const finished = dashboard.schedules.filter((s) => s.status === "done" || s.status === "cancelled");
+  // Picked times that have ended join done and cancelled ones, out of the way.
+  const now = new Date();
+  const scheduled = dashboard.schedules.filter((s) => s.status === "scheduled" && !hasPassed(s, now));
+  const past = dashboard.schedules.filter(
+    (s) => s.status === "done" || s.status === "cancelled" || (s.status === "scheduled" && hasPassed(s, now)),
+  );
   const cards = (list: Dashboard["schedules"]) =>
     list.map((s) => <ScheduleCard key={s.id} schedule={s} dashboard={dashboard} call={call} />);
   return (
     <>
-      {dashboard.roster && <NewSchedule roster={dashboard.roster} call={call} />}
+      {dashboard.me.canCreate &&
+        dashboard.roster &&
+        (creating ? (
+          <ScheduleForm roster={dashboard.roster} call={call} onDone={() => setCreating(false)} />
+        ) : (
+          <button type="button" className="primary" onClick={() => setCreating(true)}>
+            New scheduler
+          </button>
+        ))}
       <section>
-        <h2>Open schedules</h2>
+        <h2>Open schedulers</h2>
         {open.length ? cards(open) : <p className="muted">Nothing needs your availability right now.</p>}
       </section>
       {scheduled.length > 0 && (
@@ -161,11 +208,13 @@ function Schedules({ dashboard, call }: { dashboard: Dashboard; call: Call }) {
           {cards(scheduled)}
         </section>
       )}
-      {finished.length > 0 && (
-        <section>
-          <h2>History</h2>
-          {cards(finished)}
-        </section>
+      {past.length > 0 && (
+        <details className="past">
+          <summary>
+            <h2>Past schedulers ({past.length})</h2>
+          </summary>
+          {cards(past)}
+        </details>
       )}
     </>
   );

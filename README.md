@@ -2,14 +2,40 @@
 
 Finds a time for SCUL events, at [schedule.scul.org](https://schedule.scul.org).
 
-- **Pilots** sign in with scul.org, see the open schedules they're invited to, and mark each
-  morning (7–12), day (12–17) and night (17–22) yes, maybe or no.
-- **Admins** (scul.org's **Administrator** group) create schedules and choose who can fill them
-  out. They see every time that **more than half of the pilots who responded** can make, and who
-  those pilots are, then pick one. They can also pick a time that isn't on that list.
+Only scul.org's **Administrator**, **Operator**, **Pilot** and **Cadet** groups can use it; other
+groups, like Public and Xray, can't sign in. A box beside the schedules (above them on phones)
+has your name, Logout, and links to scul.org, your profile there, Mission Control, the BBS and HAL.
+
+- **Pilots** (any of those groups, Cadets included) sign in with scul.org, see the open schedules they can fill out, and mark each time
+  the schedule offers yes, maybe or no. They can clear a week or everything (after a
+  confirmation) before saving.
+  A scheduler they haven't answered yet starts filled in from their answers to the newest other
+  scheduler with answers for the same days and times. That's only a starting point: it isn't
+  saved, and nobody sees it, until they press save. The scheduler is marked "Not saved yet"
+  (as is any with changes that aren't saved), and the browser asks before leaving the page.
+- Schedulers start collapsed, with a badge saying whether they still need answers, have been
+  answered, have unsaved changes, or changed since you last saved. Once a picked time has ended
+  (in SCUL's time zone), the scheduler moves to the collapsed **Past schedulers** section, along
+  with ones marked done or cancelled.
+- **Creators**, anyone in the Administrator, Operator or Pilot group (not Cadets), create
+  schedules and choose:
+  - who can fill it out: **any pilot** (the default), or only the pilots they pick, listed by when
+    they last flew. Pilots who aren't picked don't see it.
+  - the times offered each day: **the whole day** (the default), morning/day/night, or their own
+    list of up to 8, each with optional hours.
+  - days to leave out, or days that offer only some of the times.
+- **Managers**, a schedule's creator and every admin (scul.org's **Administrator** group), can edit
+  any of that while it's open, see who answered what, and pick a time. Admins see every schedule;
+  ones they can't fill out are marked "You're not taking part". When an edit changes the title,
+  note, dates or times, pilots who had already answered are told it changed since they saved,
+  and answers to times no longer offered are removed.
+
+Managers see every time that **more than half of the pilots who responded** can make, and who
+those pilots are, then pick one. They can also pick a time that isn't on that list. Times without
+hours go into calendars as all-day events.
 
 Yes and maybe both count as available, and are listed separately. Blank counts as unavailable.
-Other pilots see how many people can make a time, but only admins see who.
+Other pilots see how many people can make a time, but only managers see who.
 
 ## How it works
 
@@ -52,8 +78,9 @@ npm run dev:api   # the real API, on a temporary in-memory Postgres
 npm run dev       # http://localhost:5173, in a second terminal
 ```
 
-Use "Sign in locally" with a pilot id: 1 is an admin, and 2–7 are pilots. This isn't in the
-built site.
+Use "Sign in locally" with a pilot id: 1 is an Administrator, 2 an Operator, 3, 4 and 7 are in
+the Pilot group, 5 and 6 are Cadets, who can't create schedulers, and 8 is in the Public group,
+who can't sign in. This isn't in the built site.
 
 `npm test` covers Postgres. To cover MySQL 5.7 too, as CI does:
 
@@ -77,8 +104,9 @@ TEST_MYSQL_URL=mysql://root@127.0.0.1:3307/mysql npm test
    (`mtrokykyfwxpgxivxfvb`), which other apps of Fuzz's share, so only Fuzz can change its
    secrets, function or tables. Sharing is safe: every table here starts with `scheduler_`, and
    the function is called `api`. Run **all** of
-   `supabase/functions/_shared/scheduler/schema.sql` in its SQL editor. The last part closes the
-   tables to the public, so don't skip it.
+   `supabase/functions/_shared/scheduler/schema.sql` in its SQL editor. The last part adds newer
+   columns to existing tables and closes the tables to the public, so don't skip it. Run it
+   again whenever it changes, before deploying the API.
 3. **API:** with the [Supabase CLI](https://supabase.com/docs/guides/cli):
 
    ```bash

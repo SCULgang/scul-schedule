@@ -8,14 +8,21 @@ import {
   ANSWERS,
   type Answer,
   type Availability,
+  CREATOR_GROUPS,
   type Dashboard,
+  type DayOverrides,
   MAX_NOTE,
+  MAX_SLOT_LABEL,
+  MAX_SLOTS,
   MAX_TITLE,
   MAX_WINDOW_DAYS,
+  MEMBER_GROUPS,
   type Operations,
   type Schedule,
-  SLOTS,
-  type Slot,
+  type ScheduleSettings,
+  slotsOn,
+  THREE_PARTS,
+  type TimeSlot,
 } from "./contract.ts";
 
 // ───────────────────────────── Tables (schema.sql) ─────────────────────────────
@@ -26,26 +33,36 @@ export interface PilotRow {
   is_admin: number;
   last_mission_date: string | null;
   on_roster: number;
+  group_name: string | null;
+}
+
+export interface ScheduleRow {
+  id: string;
+  title: string;
+  note: string | null;
+  window_start: string;
+  window_end: string;
+  status: Schedule["status"];
+  chosen_day: string | null;
+  chosen_slot: string | null;
+  created_by: number;
+  created_at: string;
+  audience: Schedule["audience"] | null;
+  /** JSON TimeSlot[], or null for THREE_PARTS. */
+  slots: string | null;
+  /** JSON DayOverrides, or null for none. */
+  day_slots: string | null;
+  edited_at: string | null;
 }
 
 export interface SchedulerDB {
   scheduler_pilot: PilotRow;
   scheduler_session: { token_hash: string; pilot_id: number; expires_at: string };
   scheduler_used_assertion: { jti: string; expires_at: string };
-  scheduler_schedule: {
-    id: string;
-    title: string;
-    note: string | null;
-    window_start: string;
-    window_end: string;
-    status: Schedule["status"];
-    chosen_day: string | null;
-    chosen_slot: Slot | null;
-    created_by: number;
-    created_at: string;
-  };
+  scheduler_schedule: ScheduleRow;
   scheduler_invitee: { schedule_id: string; pilot_id: number };
-  scheduler_answer: { schedule_id: string; pilot_id: number; day: string; slot: Slot; answer: Answer };
+  scheduler_answer: { schedule_id: string; pilot_id: number; day: string; slot: string; answer: Answer };
+  scheduler_response: { schedule_id: string; pilot_id: number; saved_at: string };
 }
 
 type Db = Kysely<SchedulerDB>;
@@ -53,6 +70,23 @@ type Db = Kysely<SchedulerDB>;
 const SESSION_HOURS = 12;
 const FINISHED_SHOWN = 50;
 const DAY_MS = 86_400_000;
+
+/** "A, B and C" */
+const listed = (names: readonly string[]) => `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+const isAdmin = (pilot: PilotRow) => pilot.is_admin === 1;
+const canCreate = (pilot: PilotRow) =>
+  isAdmin(pilot) || (CREATOR_GROUPS as readonly (string | null)[]).includes(pilot.group_name);
+const canManage = (pilot: PilotRow, schedule: ScheduleRow) => isAdmin(pilot) || schedule.created_by === pilot.id;
+
+/** A schedule's settings as stored, with the defaults for schedules made before they existed. */
+function stored(row: ScheduleRow) {
+  return {
+    audience: row.audience ?? "selected",
+    slots: row.slots ? (JSON.parse(row.slots) as TimeSlot[]) : THREE_PARTS,
+    days: row.day_slots ? (JSON.parse(row.day_slots) as DayOverrides) : {},
+  };
+}
 
 // ───────────────────────────── Checking input ─────────────────────────────
 
@@ -69,13 +103,8 @@ function parseDay(value: unknown): string {
 }
 
 function parseId(value: unknown): string {
-  if (typeof value !== "string" || !/^[\da-f-]{36}$/.test(value)) throw bad("That isn't a schedule.");
+  if (typeof value !== "string" || !/^[\da-f-]{36}$/.test(value)) throw bad("That isn't a scheduler.");
   return value;
-}
-
-function parseSlot(value: unknown): Slot {
-  if (!SLOTS.includes(value as Slot)) throw bad("Pick morning, day or night.");
-  return value as Slot;
 }
 
 function parsePilots(value: unknown): number[] {
@@ -92,18 +121,79 @@ function parseText(value: unknown, max: number, what: string): string {
   return text;
 }
 
-type AnswerCell = { day: string; slot: Slot; answer: Answer };
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-function parseAvailability(value: unknown, start: string, end: string): AnswerCell[] {
+function parseSlots(value: unknown): TimeSlot[] {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_SLOTS) {
+    throw bad(`Offer between 1 and ${MAX_SLOTS} times a day.`);
+  }
+  const slots = value.map((slot): TimeSlot => {
+    if (!isObject(slot) || typeof slot.id !== "string" || !/^[a-z\d]{1,10}$/.test(slot.id)) {
+      throw bad("Those times aren't valid.");
+    }
+    const label = parseText(slot.label, MAX_SLOT_LABEL, "time's name");
+    if (!label) throw bad("Give every time a name.");
+    const { start = null, end = null } = slot;
+    if (start === null && end === null) return { id: slot.id, label, start, end };
+    if (typeof start !== "string" || typeof end !== "string" || !TIME.test(start) || !TIME.test(end)) {
+      throw bad(`Give “${label}” both a start and an end time, or neither.`);
+    }
+    if (end <= start) throw bad(`“${label}” ends before it starts.`);
+    return { id: slot.id, label, start, end };
+  });
+  if (new Set(slots.map((s) => s.id)).size < slots.length) throw bad("Those times aren't valid.");
+  if (new Set(slots.map((s) => s.label.toLowerCase())).size < slots.length) throw bad("Give every time a different name.");
+  return slots;
+}
+
+/** Keeps only days inside the window that offer fewer than every slot, in the slots' order. */
+function parseDays(value: unknown, start: string, end: string, slots: TimeSlot[]): DayOverrides {
+  if (!isObject(value) || Object.keys(value).length > 1000) throw bad("Those days aren't valid.");
+  const ids = slots.map((s) => s.id);
+  const days: DayOverrides = {};
+  for (const [key, offered] of Object.entries(value)) {
+    const day = parseDay(key);
+    if (!Array.isArray(offered) || offered.some((id) => !ids.includes(id))) throw bad("Those days aren't valid.");
+    if (day < start || day > end || ids.every((id) => offered.includes(id))) continue;
+    days[day] = ids.filter((id) => offered.includes(id));
+  }
+  // In date order, so the stored text only changes when the days do.
+  return Object.fromEntries(Object.entries(days).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function parseSettings(args: Record<string, unknown>): ScheduleSettings {
+  const title = parseText(args.title, MAX_TITLE, "title");
+  if (!title) throw bad("Give the scheduler a title.");
+  const note = parseText(args.note, MAX_NOTE, "note");
+  const start = parseDay(args.start);
+  const end = parseDay(args.end);
+  const length = (Date.parse(end) - Date.parse(start)) / DAY_MS + 1;
+  if (length < 1) throw bad("The last day is before the first.");
+  if (length > MAX_WINDOW_DAYS) throw bad(`A scheduler can cover at most ${MAX_WINDOW_DAYS} days.`);
+  if (args.audience !== "all" && args.audience !== "selected") throw bad("Choose who can fill it out.");
+  const pilots = args.audience === "selected" ? parsePilots(args.pilots) : [];
+  const slots = parseSlots(args.slots);
+  const days = parseDays(args.days, start, end, slots);
+  const offered = (Date.parse(end) - Date.parse(start)) / DAY_MS + 1 - Object.values(days).filter((d) => !d.length).length;
+  if (!offered) throw bad("Leave at least one day open.");
+  return { title, note, start, end, audience: args.audience, pilots, slots, days };
+}
+
+type AnswerCell = { day: string; slot: string; answer: Answer };
+
+function parseAvailability(value: unknown, schedule: ScheduleRow): AnswerCell[] {
   if (!isObject(value)) throw bad("Those answers aren't valid.");
+  const settings = stored(schedule);
   const cells: AnswerCell[] = [];
   for (const [key, slots] of Object.entries(value)) {
     const day = parseDay(key);
-    if (day < start || day > end) throw bad(`${day} is outside this schedule.`);
+    if (day < schedule.window_start || day > schedule.window_end) throw bad(`${day} is outside this scheduler.`);
     if (!isObject(slots)) throw bad("Those answers aren't valid.");
+    const offered = slotsOn(settings, day).map((s) => s.id);
     for (const [slot, answer] of Object.entries(slots)) {
       if (!ANSWERS.includes(answer as Answer)) throw bad("Those answers aren't valid.");
-      cells.push({ day, slot: parseSlot(slot), answer: answer as Answer });
+      if (!offered.includes(slot)) throw bad(`${day} doesn't offer that time. Reload to see the scheduler's changes.`);
+      cells.push({ day, slot, answer: answer as Answer });
     }
   }
   return cells;
@@ -131,6 +221,7 @@ async function refreshPilots(db: Db, roster: RosterPilot[]) {
       is_admin: p.isAdmin ? 1 : 0,
       last_mission_date: p.lastMissionDate,
       on_roster: 1,
+      group_name: p.group,
     };
     const old = before.get(p.id);
     before.delete(p.id);
@@ -170,10 +261,15 @@ export async function consumeAssertion(db: Db, assertion: Assertion, now = new D
 }
 
 /** Starts a session for the pilot in an assertion that consumeAssertion has just accepted. */
-export async function signIn(db: Db, pilotId: number, roster: RosterPilot[], now = new Date()) {
+export async function signIn(db: Db, pilotId: number, scul: RosterPilot[], now = new Date()) {
   await db.deleteFrom("scheduler_session").where("expires_at", "<", now.toISOString()).execute();
+  // Other groups, like Public and Xray, are left off the scheduler's roster altogether: they
+  // can't sign in or be invited, and anyone moved into one loses access at the next refresh.
+  const roster = scul.filter((p) => (MEMBER_GROUPS as readonly (string | null)[]).includes(p.group));
   // Checked before the refresh, so an empty roster can't take everyone off it.
-  if (!roster.some((p) => p.id === pilotId)) throw new ApiError(403, "You aren't on the SCUL roster.");
+  if (!roster.some((p) => p.id === pilotId)) {
+    throw new ApiError(403, `The scheduler is for SCUL's ${listed(MEMBER_GROUPS)} groups.`);
+  }
   try {
     await refreshPilots(db, roster);
   } catch (e) {
@@ -213,12 +309,29 @@ async function requirePilot(db: Db, token: string): Promise<PilotRow> {
 const byName = (a: { name: string; id: number }, b: { name: string; id: number }) =>
   a.name.localeCompare(b.name) || a.id - b.id;
 
+/** Adds a value to a list in a map, making the list if needed. */
+function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key) ?? [];
+  map.set(key, list);
+  list.push(value);
+}
+
 async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
-  const isAdmin = me.is_admin === 1;
-  let query = db.selectFrom("scheduler_schedule").selectAll().orderBy("created_at", "desc").orderBy("id");
-  if (!isAdmin) {
-    query = query.where("id", "in", (eb) =>
-      eb.selectFrom("scheduler_invitee").select("schedule_id").where("pilot_id", "=", me.id),
+  let query = db
+    .selectFrom("scheduler_schedule as s")
+    .leftJoin("scheduler_pilot as c", "c.id", "s.created_by")
+    .selectAll("s")
+    .select("c.name as creator_name")
+    .orderBy("s.created_at", "desc")
+    .orderBy("s.id");
+  // Admins see everything. Everyone else sees what they can fill out, and what they made.
+  if (!isAdmin(me)) {
+    query = query.where((eb) =>
+      eb.or([
+        eb("s.audience", "=", "all"),
+        eb("s.created_by", "=", me.id),
+        eb("s.id", "in", eb.selectFrom("scheduler_invitee").select("schedule_id").where("pilot_id", "=", me.id)),
+      ]),
     );
   }
   let finished = 0;
@@ -236,34 +349,49 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
         .execute()
     : [];
   const answers = ids.length
-    ? await db.selectFrom("scheduler_answer").selectAll().where("schedule_id", "in", ids).execute()
+    ? await db
+        .selectFrom("scheduler_answer as a")
+        .innerJoin("scheduler_pilot as p", "p.id", "a.pilot_id")
+        .select(["a.schedule_id", "a.pilot_id", "a.day", "a.slot", "a.answer", "p.name", "p.on_roster"])
+        .where("a.schedule_id", "in", ids)
+        .execute()
+    : [];
+  const saves = ids.length
+    ? await db
+        .selectFrom("scheduler_response")
+        .select(["schedule_id", "saved_at"])
+        .where("schedule_id", "in", ids)
+        .where("pilot_id", "=", me.id)
+        .execute()
     : [];
 
   const invitedTo = new Map<string, { id: number; name: string }[]>();
-  for (const { schedule_id, id, name } of invitees) {
-    const list = invitedTo.get(schedule_id) ?? [];
-    invitedTo.set(schedule_id, list);
-    list.push({ id, name });
-  }
-  const availability = new Map<string, Availability>();
+  for (const { schedule_id, id, name } of invitees) push(invitedTo, schedule_id, { id, name });
+  /** Everyone who answered each schedule, invited or not. */
+  const answered = new Map<string, Map<number, { id: number; name: string; availability: Availability }>>();
+  const openToAll = new Set(rows.filter((s) => s.audience === "all").map((s) => s.id));
   for (const a of answers) {
-    const key = `${a.schedule_id}/${a.pilot_id}`;
-    const theirs = availability.get(key) ?? {};
-    availability.set(key, theirs);
-    theirs[a.day] = { ...theirs[a.day], [a.slot]: a.answer };
+    // Pilots who have lost access only count where they're still invited.
+    if (!a.on_roster && openToAll.has(a.schedule_id)) continue;
+    const pilots = answered.get(a.schedule_id) ?? new Map();
+    answered.set(a.schedule_id, pilots);
+    const theirs = pilots.get(a.pilot_id) ?? { id: a.pilot_id, name: a.name, availability: {} };
+    pilots.set(a.pilot_id, theirs);
+    theirs.availability[a.day] = { ...theirs.availability[a.day], [a.slot]: a.answer };
   }
+  const savedAt = new Map(saves.map((r) => [r.schedule_id, r.saved_at]));
 
   const schedules = rows.map((s): Schedule => {
-    const invited = (invitedTo.get(s.id) ?? []).sort(byName);
-    const responses = invited.flatMap((p) => {
-      const theirs = availability.get(`${s.id}/${p.id}`);
-      return theirs ? [{ ...p, availability: theirs }] : [];
-    });
+    const { audience, slots, days } = stored(s);
+    const invited = audience === "selected" ? (invitedTo.get(s.id) ?? []).sort(byName) : null;
+    const all = answered.get(s.id) ?? new Map<number, { id: number; name: string; availability: Availability }>();
+    // Only invited pilots' answers count. Uninvited pilots keep theirs, in case they're invited again.
+    const responses = (invited ? invited.flatMap((p) => all.get(p.id) ?? []) : [...all.values()]).sort(byName);
     const others: Schedule["others"] = {};
     for (const r of responses) {
       if (r.id === me.id) continue;
-      for (const [day, slots] of Object.entries(r.availability)) {
-        for (const [slot, answer] of Object.entries(slots) as [Slot, Answer][]) {
+      for (const [day, answersOn] of Object.entries(r.availability)) {
+        for (const [slot, answer] of Object.entries(answersOn)) {
           if (answer === "no") continue;
           others[day] ??= {};
           const count = (others[day][slot] ??= { yes: 0, maybe: 0 });
@@ -271,6 +399,9 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
         }
       }
     }
+    const mine = responses.find((r) => r.id === me.id)?.availability ?? {};
+    const saved = savedAt.get(s.id) ?? null;
+    const manager = canManage(me, s);
     return {
       id: s.id,
       title: s.title,
@@ -279,21 +410,34 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
       end: s.window_end,
       status: s.status,
       chosen: s.chosen_day && s.chosen_slot ? { day: s.chosen_day, slot: s.chosen_slot } : null,
+      slots,
+      days,
+      audience,
       createdAt: s.created_at,
-      invited: invited.some((p) => p.id === me.id),
-      invitees: invited.map((p) => ({ ...p, responded: availability.has(`${s.id}/${p.id}`) })),
-      mine: responses.find((r) => r.id === me.id)?.availability ?? {},
+      createdBy: { id: s.created_by, name: s.creator_name ?? "Someone who has left" },
+      editedAt: s.edited_at,
+      invited: invited ? invited.some((p) => p.id === me.id) : true,
+      canManage: manager,
+      savedAt: saved,
+      // Answers saved before saves were recorded have no time, so any edit counts as later.
+      changedSinceSaved:
+        !!s.edited_at && (saved ? saved < s.edited_at : Object.keys(mine).length > 0),
+      invitees: invited && invited.map((p) => ({ ...p, responded: all.has(p.id) })),
+      respondents: responses.map(({ id, name }) => ({ id, name })),
+      mine,
       others,
-      responses: isAdmin ? responses : null,
+      responses: manager ? responses : null,
     };
   });
 
-  const roster = isAdmin
-    ? (await db.selectFrom("scheduler_pilot").selectAll().where("on_roster", "=", 1).execute())
-        .map((p) => ({ id: p.id, name: p.name, lastMissionDate: p.last_mission_date }))
-        .sort(byName)
-    : null;
-  return { me: { id: me.id, name: me.name, isAdmin }, schedules, roster };
+  const managesOpen = rows.some((s) => s.status === "open" && canManage(me, s));
+  const roster =
+    canCreate(me) || managesOpen
+      ? (await db.selectFrom("scheduler_pilot").selectAll().where("on_roster", "=", 1).execute())
+          .map((p) => ({ id: p.id, name: p.name, group: p.group_name, lastMissionDate: p.last_mission_date }))
+          .sort(byName)
+      : null;
+  return { me: { id: me.id, name: me.name, isAdmin: isAdmin(me), canCreate: canCreate(me) }, schedules, roster };
 }
 
 // ───────────────────────────── Changing schedules ─────────────────────────────
@@ -301,20 +445,21 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
 type Trx = Transaction<SchedulerDB>;
 
 /**
- * Locks a schedule for the rest of the transaction, so an answer can't slip in while a date is
- * being picked. Take this before any other read: on MySQL the first plain read fixes what the
- * transaction sees.
+ * Locks a schedule you manage for the rest of the transaction, so an answer can't slip in while a
+ * date is being picked. Take this before any other read: on MySQL the first plain read fixes what
+ * the transaction sees.
  */
-async function lockSchedule(trx: Trx, id: string, ...statuses: Schedule["status"][]) {
+async function lockSchedule(trx: Trx, me: PilotRow, id: string, ...statuses: Schedule["status"][]) {
   const schedule = await trx
     .selectFrom("scheduler_schedule")
     .selectAll()
     .where("id", "=", id)
     .forUpdate()
     .executeTakeFirst();
-  if (!schedule) throw new ApiError(404, "That schedule doesn't exist.");
+  if (!schedule) throw new ApiError(404, "That scheduler doesn't exist.");
+  if (!canManage(me, schedule)) throw new ApiError(403, "Only the scheduler's creator or an admin can do that.");
   if (!statuses.includes(schedule.status)) {
-    throw new ApiError(409, `That can't be done: this schedule is ${schedule.status}.`);
+    throw new ApiError(409, `That can't be done: this scheduler is ${schedule.status}.`);
   }
   return schedule;
 }
@@ -323,20 +468,19 @@ async function replaceInvitees(trx: Trx, id: string, pilots: number[]) {
   const current = await trx.selectFrom("scheduler_invitee").select("pilot_id").where("schedule_id", "=", id).execute();
   // Pilots who have left the roster can stay invited, but can't be added.
   const allowed = new Set(current.map((i) => i.pilot_id));
-  const known = await trx
-    .selectFrom("scheduler_pilot")
-    .select("id")
-    .where("on_roster", "=", 1)
-    .where("id", "in", pilots)
-    .execute();
+  const known = pilots.length
+    ? await trx.selectFrom("scheduler_pilot").select("id").where("on_roster", "=", 1).where("id", "in", pilots).execute()
+    : [];
   for (const p of known) allowed.add(p.id);
   if (pilots.some((p) => !allowed.has(p))) throw bad("One of those pilots isn't on the roster.");
 
   await trx.deleteFrom("scheduler_invitee").where("schedule_id", "=", id).execute();
-  await trx
-    .insertInto("scheduler_invitee")
-    .values(pilots.map((pilot_id) => ({ schedule_id: id, pilot_id })))
-    .execute();
+  if (pilots.length) {
+    await trx
+      .insertInto("scheduler_invitee")
+      .values(pilots.map((pilot_id) => ({ schedule_id: id, pilot_id })))
+      .execute();
+  }
 }
 
 async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
@@ -349,70 +493,105 @@ async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
       .where("id", "=", id)
       .forUpdate()
       .executeTakeFirst();
-    const invited = await trx
-      .selectFrom("scheduler_invitee")
-      .select("pilot_id")
-      .where("schedule_id", "=", id)
-      .where("pilot_id", "=", me.id)
-      .executeTakeFirst();
-    if (!schedule || !invited) throw new ApiError(403, "You aren't invited to that schedule.");
-    if (schedule.status !== "open") throw new ApiError(409, "This schedule is closed, so answers can't change.");
+    const invited =
+      schedule?.audience === "all" ||
+      (await trx
+        .selectFrom("scheduler_invitee")
+        .select("pilot_id")
+        .where("schedule_id", "=", id)
+        .where("pilot_id", "=", me.id)
+        .executeTakeFirst());
+    if (!schedule || !invited) throw new ApiError(403, "You aren't invited to that scheduler.");
+    if (schedule.status !== "open") throw new ApiError(409, "This scheduler is closed, so answers can't change.");
 
-    const cells = parseAvailability(args.availability, schedule.window_start, schedule.window_end);
-    await trx
-      .deleteFrom("scheduler_answer")
-      .where("schedule_id", "=", id)
-      .where("pilot_id", "=", me.id)
-      .execute();
+    const cells = parseAvailability(args.availability, schedule);
+    const mine = { schedule_id: id, pilot_id: me.id };
+    await trx.deleteFrom("scheduler_answer").where("schedule_id", "=", id).where("pilot_id", "=", me.id).execute();
+    await trx.deleteFrom("scheduler_response").where("schedule_id", "=", id).where("pilot_id", "=", me.id).execute();
     if (cells.length) {
       await trx
         .insertInto("scheduler_answer")
-        .values(cells.map((cell) => ({ schedule_id: id, pilot_id: me.id, ...cell })))
+        .values(cells.map((cell) => ({ ...mine, ...cell })))
+        .execute();
+      await trx
+        .insertInto("scheduler_response")
+        .values({ ...mine, saved_at: new Date().toISOString() })
         .execute();
     }
   });
   return null;
 }
 
-async function create(db: Db, me: PilotRow, args: Record<string, unknown>) {
-  const title = parseText(args.title, MAX_TITLE, "title");
-  if (!title) throw bad("Give the schedule a title.");
-  const note = parseText(args.note, MAX_NOTE, "note");
-  const start = parseDay(args.start);
-  const end = parseDay(args.end);
-  const length = (Date.parse(end) - Date.parse(start)) / DAY_MS + 1;
-  if (length < 1) throw bad("The last day is before the first.");
-  if (length > MAX_WINDOW_DAYS) throw bad(`A schedule can cover at most ${MAX_WINDOW_DAYS} days.`);
-  const pilots = parsePilots(args.pilots);
+/** The columns a schedule's settings are stored in. */
+const settingsColumns = (s: ScheduleSettings) => ({
+  title: s.title,
+  note: s.note || null,
+  window_start: s.start,
+  window_end: s.end,
+  audience: s.audience,
+  slots: JSON.stringify(s.slots),
+  day_slots: Object.keys(s.days).length ? JSON.stringify(s.days) : null,
+});
 
+async function create(db: Db, me: PilotRow, args: Record<string, unknown>) {
+  if (!canCreate(me)) {
+    throw new ApiError(403, `Only scul.org's ${listed(CREATOR_GROUPS)} groups can create schedulers.`);
+  }
+  const settings = parseSettings(args);
   const id = crypto.randomUUID();
   await db.transaction().execute(async (trx) => {
     await trx
       .insertInto("scheduler_schedule")
       .values({
         id,
-        title,
-        note: note || null,
-        window_start: start,
-        window_end: end,
+        ...settingsColumns(settings),
         status: "open",
         chosen_day: null,
         chosen_slot: null,
         created_by: me.id,
         created_at: new Date().toISOString(),
+        edited_at: null,
       })
       .execute();
-    await replaceInvitees(trx, id, pilots);
+    await replaceInvitees(trx, id, settings.pilots);
   });
   return { id };
 }
 
-async function setInvitees(db: Db, _me: PilotRow, args: Record<string, unknown>) {
+async function update(db: Db, me: PilotRow, args: Record<string, unknown>) {
   const id = parseId(args.id);
-  const pilots = parsePilots(args.pilots);
+  const settings = parseSettings(args);
   await db.transaction().execute(async (trx) => {
-    await lockSchedule(trx, id, "open");
-    await replaceInvitees(trx, id, pilots);
+    const old = await lockSchedule(trx, me, id, "open");
+    const columns = settingsColumns(settings);
+    // Pilots are told about changes to what they see and answer, not to who else is invited.
+    const was = settingsColumns({ ...stored(old), title: old.title, note: old.note ?? "", start: old.window_start, end: old.window_end, pilots: [] });
+    const changed = (["title", "note", "window_start", "window_end", "slots", "day_slots"] as const).some(
+      (k) => was[k] !== columns[k],
+    );
+    await trx
+      .updateTable("scheduler_schedule")
+      .set({ ...columns, ...(changed ? { edited_at: new Date().toISOString() } : {}) })
+      .where("id", "=", id)
+      .execute();
+    await replaceInvitees(trx, id, settings.pilots);
+
+    // Answers to times it no longer offers would count for nothing, or for a different time.
+    const ids = settings.slots.map((s) => s.id);
+    await trx
+      .deleteFrom("scheduler_answer")
+      .where("schedule_id", "=", id)
+      .where((eb) =>
+        eb.or([
+          eb("day", "<", settings.start),
+          eb("day", ">", settings.end),
+          eb("slot", "not in", ids),
+          ...Object.entries(settings.days).map(([day, offered]) =>
+            offered.length ? eb.and([eb("day", "=", day), eb("slot", "not in", offered)]) : eb("day", "=", day),
+          ),
+        ]),
+      )
+      .execute();
   });
   return null;
 }
@@ -420,15 +599,19 @@ async function setInvitees(db: Db, _me: PilotRow, args: Record<string, unknown>)
 /** Changes a schedule's status, and its chosen date when given. */
 const changeStatus = (
   db: Db,
+  me: PilotRow,
   id: string,
   from: Schedule["status"][],
   status: Schedule["status"],
-  chosen?: { day: string; slot: Slot } | null,
+  chosen?: { day: string; slot: string } | null,
 ) =>
   db.transaction().execute(async (trx) => {
-    const schedule = await lockSchedule(trx, id, ...from);
+    const schedule = await lockSchedule(trx, me, id, ...from);
     if (chosen && (chosen.day < schedule.window_start || chosen.day > schedule.window_end)) {
-      throw bad(`${chosen.day} is outside this schedule.`);
+      throw bad(`${chosen.day} is outside this scheduler.`);
+    }
+    if (chosen && !slotsOn(stored(schedule), chosen.day).some((s) => s.id === chosen.slot)) {
+      throw bad("This scheduler doesn't offer that time on that day.");
     }
     await trx
       .updateTable("scheduler_schedule")
@@ -443,38 +626,37 @@ const changeStatus = (
 
 type Handler = (db: Db, me: PilotRow, args: Record<string, unknown>) => Promise<unknown>;
 
-/** Every operation that needs a session, except signOut. */
+/** Every operation that needs a session, except signOut. Each checks who may run it. */
 const operations: Record<
   Exclude<keyof Operations, "signIn" | "discard" | "signOut">,
-  { admin: boolean; writes: boolean; run: Handler }
+  { writes: boolean; run: Handler }
 > = {
-  dashboard: { admin: false, writes: false, run: dashboard },
-  submit: { admin: false, writes: true, run: submit },
-  create: { admin: true, writes: true, run: create },
-  setInvitees: { admin: true, writes: true, run: setInvitees },
+  dashboard: { writes: false, run: dashboard },
+  submit: { writes: true, run: submit },
+  create: { writes: true, run: create },
+  update: { writes: true, run: update },
   pick: {
-    admin: true,
     writes: true,
-    run: (db, _me, args) =>
-      changeStatus(db, parseId(args.id), ["open", "scheduled"], "scheduled", {
+    run: (db, me, args) => {
+      if (typeof args.slot !== "string") throw bad("Pick a time.");
+      return changeStatus(db, me, parseId(args.id), ["open", "scheduled"], "scheduled", {
         day: parseDay(args.day),
-        slot: parseSlot(args.slot),
-      }),
+        slot: args.slot,
+      });
+    },
   },
   reopen: {
-    admin: true,
     writes: true,
-    run: (db, _me, args) => changeStatus(db, parseId(args.id), ["scheduled"], "open", null),
+    run: (db, me, args) => changeStatus(db, me, parseId(args.id), ["scheduled"], "open", null),
   },
   finish: {
-    admin: true,
     writes: true,
-    run: (db, _me, args) => {
-      if (args.status === "done") return changeStatus(db, parseId(args.id), ["scheduled"], "done");
+    run: (db, me, args) => {
+      if (args.status === "done") return changeStatus(db, me, parseId(args.id), ["scheduled"], "done");
       if (args.status === "cancelled") {
-        return changeStatus(db, parseId(args.id), ["open", "scheduled"], "cancelled");
+        return changeStatus(db, me, parseId(args.id), ["open", "scheduled"], "cancelled");
       }
-      throw bad("A schedule can only be finished as done or cancelled.");
+      throw bad("A scheduler can only be finished as done or cancelled.");
     },
   },
 };
@@ -495,7 +677,6 @@ export async function runOperation(
   if (!Object.hasOwn(operations, op)) throw bad("Unknown operation.");
   const operation = operations[op as keyof typeof operations];
   const me = await requirePilot(db, token);
-  if (operation.admin && me.is_admin !== 1) throw new ApiError(403, "Admins only.");
   if (operation.writes && readOnly) {
     throw new ApiError(503, "The scheduler is being moved, so nothing can change for a few minutes.");
   }

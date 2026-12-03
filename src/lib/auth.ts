@@ -9,7 +9,7 @@
 // device and sends the pilot back here.
 import { request } from "./api";
 
-const SCUL = "https://scul.org";
+export const SCUL = "https://scul.org";
 const TOKEN = "schedule-token";
 const STATE = "schedule-sso-state";
 

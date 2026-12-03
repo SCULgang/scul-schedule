@@ -4,7 +4,15 @@ import { addDays, today } from "../lib/dates";
 
 type Pilot = { id: number; name: string; lastMissionDate?: string | null };
 
-/** Picks pilots. Shows those who flew in the last two years, until you search or show everyone. */
+/** Most recently flown first, then those who never have; ties by name. */
+export const byLastFlown = (a: Pilot, b: Pilot) =>
+  (b.lastMissionDate ?? "").localeCompare(a.lastMissionDate ?? "") || a.name.localeCompare(b.name) || a.id - b.id;
+const byName = (a: Pilot, b: Pilot) => a.name.localeCompare(b.name) || a.id - b.id;
+
+/**
+ * Picks pilots, listed by when they last flew. Shows those who flew in the last two years, until
+ * you search or show everyone.
+ */
 export function PilotPicker({
   roster,
   invited = [],
@@ -19,15 +27,19 @@ export function PilotPicker({
 }) {
   const [search, setSearch] = useState("");
   const [everyone, setEveryone] = useState(false);
+  const [sort, setSort] = useState<"flown" | "name">("flown");
   const all: Pilot[] = [...roster, ...invited.filter((p) => !roster.some((r) => r.id === p.id))];
   const recent = addDays(today(), -730);
   const query = search.trim().toLowerCase();
-  const shown = all.filter((p) =>
-    query
-      ? p.name.toLowerCase().includes(query)
-      : everyone || value.includes(p.id) || (p.lastMissionDate ?? "") >= recent,
-  );
+  const shown = all
+    .filter((p) =>
+      query
+        ? p.name.toLowerCase().includes(query)
+        : everyone || value.includes(p.id) || (p.lastMissionDate ?? "") >= recent,
+    )
+    .sort(sort === "flown" ? byLastFlown : byName);
   const toggle = (id: number) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
+  const add = (ids: number[]) => onChange([...new Set([...value, ...ids])]);
 
   return (
     <fieldset>
@@ -41,13 +53,16 @@ export function PilotPicker({
           <input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />
           Include pilots who haven't flown in two years
         </label>
+        <label className="inline">
+          Sort by
+          <select value={sort} onChange={(e) => setSort(e.target.value as "flown" | "name")}>
+            <option value="flown">Last flown</option>
+            <option value="name">Name</option>
+          </select>
+        </label>
       </div>
       <div className="row">
-        <button
-          type="button"
-          className="link"
-          onClick={() => onChange([...new Set([...value, ...shown.map((p) => p.id)])])}
-        >
+        <button type="button" className="link" onClick={() => add(shown.map((p) => p.id))}>
           Pick all {shown.length} shown
         </button>
         <button type="button" className="link" onClick={() => onChange([])}>

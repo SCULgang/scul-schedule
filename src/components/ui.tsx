@@ -1,8 +1,8 @@
 import { type ReactNode, useState } from "react";
 
-export function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
+export function Notice({ error, warning, children }: { error?: boolean; warning?: boolean; children: ReactNode }) {
   return (
-    <p role={error ? "alert" : "status"} className={error ? "notice error" : "notice"}>
+    <p role={error ? "alert" : "status"} className={error ? "notice error" : warning ? "notice warning" : "notice"}>
       {children}
     </p>
   );

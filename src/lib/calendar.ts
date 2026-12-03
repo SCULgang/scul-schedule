@@ -1,11 +1,15 @@
 // Calendar exports for a schedule with a picked date: an .ics file and a Google Calendar link.
-import { type Schedule, SLOT_HOURS } from "./api";
-import { TIME_ZONE } from "./dates";
+// A time slot with hours becomes a timed event in SCUL's time zone; one without, an all-day event.
+import type { Schedule } from "./api";
+import { addDays, findSlot, TIME_ZONE } from "./dates";
 
-function times({ chosen }: Schedule) {
+function times(schedule: Schedule) {
+  const { chosen } = schedule;
   if (!chosen) throw new Error("No date has been picked");
   const day = chosen.day.replaceAll("-", "");
-  return SLOT_HOURS[chosen.slot].map((h) => `${day}T${String(h).padStart(2, "0")}0000`);
+  const { start, end } = findSlot(schedule, chosen.slot);
+  if (start && end) return { allDay: false, start: `${day}T${start.replace(":", "")}00`, end: `${day}T${end.replace(":", "")}00` };
+  return { allDay: true, start: day, end: addDays(chosen.day, 1).replaceAll("-", "") };
 }
 
 const escape = (text: string) => text.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
@@ -28,7 +32,8 @@ function fold(line: string) {
 }
 
 export function toIcs(schedule: Schedule, now = new Date()) {
-  const [start, end] = times(schedule);
+  const { allDay, start, end } = times(schedule);
+  const at = allDay ? ";VALUE=DATE" : `;TZID=${TIME_ZONE}`;
   return (
     [
       "BEGIN:VCALENDAR",
@@ -37,8 +42,8 @@ export function toIcs(schedule: Schedule, now = new Date()) {
       "BEGIN:VEVENT",
       `UID:${schedule.id}@schedule.scul.org`,
       `DTSTAMP:${now.toISOString().replace(/[-:]|\.\d+/g, "")}`,
-      `DTSTART;TZID=${TIME_ZONE}:${start}`,
-      `DTEND;TZID=${TIME_ZONE}:${end}`,
+      `DTSTART${at}:${start}`,
+      `DTEND${at}:${end}`,
       `SUMMARY:${escape(schedule.title)}`,
       ...(schedule.note ? [`DESCRIPTION:${escape(schedule.note)}`] : []),
       "END:VEVENT",
@@ -58,12 +63,9 @@ export function downloadIcs(schedule: Schedule) {
 }
 
 export function googleCalendarLink(schedule: Schedule) {
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    text: schedule.title,
-    dates: times(schedule).join("/"),
-    ctz: TIME_ZONE,
-  });
+  const { allDay, start, end } = times(schedule);
+  const params = new URLSearchParams({ action: "TEMPLATE", text: schedule.title, dates: `${start}/${end}` });
+  if (!allDay) params.set("ctz", TIME_ZONE);
   if (schedule.note) params.set("details", schedule.note);
   return `https://calendar.google.com/calendar/render?${params}`;
 }

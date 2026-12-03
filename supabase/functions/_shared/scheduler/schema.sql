@@ -16,8 +16,12 @@ create table if not exists scheduler_pilot (
   name              varchar(255) not null,
   is_admin          smallint     not null,
   last_mission_date varchar(10),
-  -- 0 once scul.org no longer lists the pilot: they can't sign in or be newly invited.
-  on_roster         smallint     not null
+  -- 0 once scul.org no longer lists the pilot, or they leave the groups that can use the
+  -- scheduler: they can't sign in or be newly invited.
+  on_roster         smallint     not null,
+  -- Their scul.org group (Administrator, Operator, Pilot, Cadet, ...), which decides whether
+  -- they can create schedules.
+  group_name        varchar(64)
 );
 
 -- Only a SHA-256 of each session token is stored.
@@ -44,10 +48,18 @@ create table if not exists scheduler_schedule (
   chosen_day   varchar(10),
   chosen_slot  varchar(10),
   created_by   int          not null,
-  created_at   varchar(24)  not null
+  created_at   varchar(24)  not null,
+  -- all (anyone on the roster can fill it out) or selected (scheduler_invitee). Null: selected.
+  audience     varchar(10),
+  -- The time slots offered each day, as JSON text. Null: morning, day and night.
+  slots        text,
+  -- Days that offer fewer slots, or none, as JSON text. Null: none.
+  day_slots    text,
+  -- When its settings last changed after it was created.
+  edited_at    varchar(24)
 );
 
--- Who may fill a schedule out.
+-- Who may fill a schedule out, when its audience is selected.
 create table if not exists scheduler_invitee (
   schedule_id varchar(36) not null,
   pilot_id    int         not null,
@@ -60,14 +72,30 @@ create table if not exists scheduler_answer (
   schedule_id varchar(36) not null,
   pilot_id    int         not null,
   day         varchar(10) not null,
-  -- morning, day or night
+  -- a time slot id from the schedule
   slot        varchar(10) not null,
   -- yes, maybe or no
   answer      varchar(5)  not null,
   primary key (schedule_id, pilot_id, day, slot)
 );
 
+-- When each pilot last saved their answers, so they can be told about later edits.
+create table if not exists scheduler_response (
+  schedule_id varchar(36) not null,
+  pilot_id    int         not null,
+  saved_at    varchar(24) not null,
+  primary key (schedule_id, pilot_id)
+);
+
 -- ───────────────────────────── POSTGRES ONLY ─────────────────────────────
+-- Columns added since Supabase's tables were first made. (MySQL gets them from the create
+-- statements above.)
+alter table scheduler_pilot    add column if not exists group_name varchar(64);
+alter table scheduler_schedule add column if not exists audience   varchar(10);
+alter table scheduler_schedule add column if not exists slots      text;
+alter table scheduler_schedule add column if not exists day_slots  text;
+alter table scheduler_schedule add column if not exists edited_at  varchar(24);
+
 -- Supabase gives its public API roles access to new tables. Nothing uses that API: the Edge
 -- Function connects as the tables' owner. So take it all away.
 
@@ -77,6 +105,7 @@ alter table scheduler_used_assertion enable row level security;
 alter table scheduler_schedule       enable row level security;
 alter table scheduler_invitee        enable row level security;
 alter table scheduler_answer         enable row level security;
+alter table scheduler_response       enable row level security;
 revoke all on scheduler_pilot, scheduler_session, scheduler_used_assertion,
-  scheduler_schedule, scheduler_invitee, scheduler_answer
+  scheduler_schedule, scheduler_invitee, scheduler_answer, scheduler_response
 from public, anon, authenticated;

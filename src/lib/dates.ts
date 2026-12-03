@@ -1,9 +1,7 @@
 // Days are "YYYY-MM-DD" strings. All sums are in UTC, so daylight saving can't shift a day.
-import { SLOT_HOURS, type Slot } from "./api";
+import type { TimeSlot } from "./api";
 
 export const TIME_ZONE = "America/New_York";
-
-export const SLOT_LABEL: Record<Slot, string> = { morning: "Morning", day: "Day", night: "Night" };
 
 const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 
@@ -29,10 +27,33 @@ export const formatDay = (day: string) =>
     timeZone: "UTC",
   });
 
-const hour = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+/** "07:00" → "7 AM", "17:30" → "5:30 PM" */
+export function formatTime(time: string) {
+  const [h, m] = time.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+}
 
-/** "7 AM–12 PM" */
-export const slotHours = (slot: Slot) => SLOT_HOURS[slot].map(hour).join("–");
+/** "7 AM–12 PM", or "" for a slot with no particular time. */
+export const slotHours = (slot: TimeSlot) => (slot.start && slot.end ? `${formatTime(slot.start)}–${formatTime(slot.end)}` : "");
+
+/** "Morning (7 AM–12 PM)" or "All day". */
+export const slotName = (slot: TimeSlot) => (slotHours(slot) ? `${slot.label} (${slotHours(slot)})` : slot.label);
+
+/** The schedule's slot with this id. Old answers can name one it no longer has. */
+export const findSlot = (schedule: { slots: TimeSlot[] }, id: string): TimeSlot =>
+  schedule.slots.find((s) => s.id === id) ?? { id, label: id, start: null, end: null };
+
+/** Whether a schedule's picked time has ended, in SCUL's time zone. A time without hours ends at midnight. */
+export function hasPassed(schedule: { chosen: { day: string; slot: string } | null; slots: TimeSlot[] }, now = new Date()) {
+  if (!schedule.chosen) return false;
+  const day = now.toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  const time = now.toLocaleTimeString("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const end = findSlot(schedule, schedule.chosen.slot).end ?? "24:00";
+  return schedule.chosen.day < day || (schedule.chosen.day === day && end <= time);
+}
+
+/** The Sunday-to-Saturday week a day is in, by its Sunday. */
+export const weekOf = (day: string) => addDays(day, -utc(day).getUTCDay());
 
 /** The months a range touches, each padded to start on a Sunday. */
 export function monthsBetween(start: string, end: string) {
