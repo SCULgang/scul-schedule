@@ -59,7 +59,8 @@ BBS and HAL. Times are shown in 24-hour form.
   removed.
 
 Managers see every option (a day and time) that **more than half of the pilots who responded**
-can make, and who those pilots are, then pick one. Options are grouped by day, best day first,
+can make, and who those pilots are, then pick one, after a confirmation. All of this is in a
+**Manage** section that starts collapsed. Options are grouped by day, best day first,
 each collapsed to one line until opened. Below them, managers see pilots' comments, newest first. Comments follow the same
 rules as answers: only invited pilots' count. They can also pick an option that isn't on
 that list. Times without hours go into calendars as all-day events; overnight times end the next
