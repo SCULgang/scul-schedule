@@ -583,13 +583,20 @@ button.toggle.some {
   color: #ffb1a9;
 }
 .admin {
-  display: grid;
-  gap: 0.75rem;
   margin-top: 1.25rem;
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
-.admin > * {
+.admin > summary h4 {
+  display: inline;
+  margin: 0;
+}
+.admin-body {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.admin-body > * {
   margin: 0;
 }
 .candidates {

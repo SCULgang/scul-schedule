@@ -28,134 +28,145 @@ export function ManageControls({
   const [editing, setEditing] = useState(false);
   const { busy, error, run } = useAction();
 
-  const pick = (c: { day: string; slot: string }) => run(() => call("pick", { id, day: c.day, slot: c.slot }));
+  const pick = (c: { day: string; slot: string }) => {
+    const option = `${formatDay(c.day)} · ${slotName(findSlot(schedule, c.slot))}`;
+    if (confirm(`Pick ${option}? Pilots won't be able to change their answers after this.`)) {
+      void run(() => call("pick", { id, day: c.day, slot: c.slot }));
+    }
+  };
   const isChosen = (c: Candidate) => chosen?.day === c.day && chosen.slot === c.slot;
   const best = bestTimes(schedule);
 
   return (
-    <section className="admin">
-      <h4>Manage: options most respondents can make</h4>
-      <p className="muted">
-        Options that more than half of the pilots who responded ({responses.length} so far) marked yes or maybe. Not
-        everyone has to be free. Picking an option stops answers changing.
-      </p>
-      {best.length ? (
-        // Grouped by day, best day first, each collapsed to one line until opened.
-        <div className="result-days">
-          {byDay(best).map(({ day, options }) => {
-            const top = options[0];
-            const picked = options.some(isChosen);
-            const available = top.yes.length + top.maybe.length;
-            return (
-              <ResultDay key={day} picked={picked}>
-                <summary>
-                  <strong>{formatDay(day)}</strong>
-                  <span className="muted">
-                    {options.length} option{options.length === 1 ? "" : "s"} · best: {findSlot(schedule, top.slot).label},{" "}
-                    {available} of {responses.length}
-                  </span>
-                  {picked && <span className="badge filled">Picked</span>}
-                </summary>
-                <ul className="candidates">
-                  {options.map((c) => (
-                    <li key={c.slot} className={isChosen(c) ? "chosen" : ""}>
-                      <Who schedule={schedule} candidate={c} total={responses.length} showDay={false} />
-                      <button type="button" disabled={busy || isChosen(c)} onClick={() => pick(c)}>
-                        {isChosen(c) ? "Picked" : "Pick this option"}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </ResultDay>
-            );
-          })}
-        </div>
-      ) : (
-        <p>{responses.length ? "No option works for more than half of them yet." : "Nobody has responded yet."}</p>
-      )}
-
-      <Comments comments={schedule.comments ?? []} />
-
-      <details>
-        <summary>Pick a different option</summary>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (slot) void pick({ day, slot });
-          }}
-        >
-          <div className="row">
-            <label>
-              Date
-              <input
-                type="date"
-                required
-                min={schedule.start}
-                max={schedule.end}
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
-              />
-            </label>
-            <label>
-              Time
-              <select value={slot} onChange={(e) => setSlot(e.target.value)}>
-                {offered.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {slotName(s)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" disabled={busy || !slot}>
-              Pick this option
-            </button>
+    // Collapsed at first, so the card leads with the pilot's own view.
+    <details className="admin">
+      <summary>
+        <h4>Manage</h4>
+      </summary>
+      <div className="admin-body">
+        <h4>Options most respondents can make</h4>
+        <p className="muted">
+          Options that more than half of the pilots who responded ({responses.length} so far) marked yes or maybe. Not
+          everyone has to be free. Picking an option stops answers changing.
+        </p>
+        {best.length ? (
+          // Grouped by day, best day first, each collapsed to one line until opened.
+          <div className="result-days">
+            {byDay(best).map(({ day, options }) => {
+              const top = options[0];
+              const picked = options.some(isChosen);
+              const available = top.yes.length + top.maybe.length;
+              return (
+                <ResultDay key={day} picked={picked}>
+                  <summary>
+                    <strong>{formatDay(day)}</strong>
+                    <span className="muted">
+                      {options.length} option{options.length === 1 ? "" : "s"} · best: {findSlot(schedule, top.slot).label},{" "}
+                      {available} of {responses.length}
+                    </span>
+                    {picked && <span className="badge filled">Picked</span>}
+                  </summary>
+                  <ul className="candidates">
+                    {options.map((c) => (
+                      <li key={c.slot} className={isChosen(c) ? "chosen" : ""}>
+                        <Who schedule={schedule} candidate={c} total={responses.length} showDay={false} />
+                        <button type="button" disabled={busy || isChosen(c)} onClick={() => pick(c)}>
+                          {isChosen(c) ? "Picked" : "Pick this option"}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </ResultDay>
+              );
+            })}
           </div>
-          {slot ? (
-            <Who schedule={schedule} candidate={tally(responses, day, slot)} total={responses.length} />
-          ) : (
-            <p className="muted">This launch window leaves that day out.</p>
-          )}
-        </form>
-      </details>
-
-      {schedule.status === "open" &&
-        roster &&
-        (editing ? (
-          <ScheduleForm schedule={schedule} roster={roster} call={call} onDone={() => setEditing(false)} />
         ) : (
-          <div>
-            <button type="button" onClick={() => setEditing(true)}>
-              Edit launch window
-            </button>
-          </div>
-        ))}
-
-      <div className="row">
-        {schedule.status === "scheduled" && (
-          <>
-            <button type="button" disabled={busy} onClick={() => run(() => call("finish", { id, status: "done" }))}>
-              Mark done
-            </button>
-            <button type="button" disabled={busy} onClick={() => run(() => call("reopen", { id }))}>
-              Undo pick and reopen
-            </button>
-          </>
+          <p>{responses.length ? "No option works for more than half of them yet." : "Nobody has responded yet."}</p>
         )}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            if (confirm(`Cancel “${schedule.title}”? This can't be undone.`)) {
-              void run(() => call("finish", { id, status: "cancelled" }));
-            }
-          }}
-        >
-          Cancel launch window
-        </button>
-        <DeleteButton schedule={schedule} call={call} action={{ busy, run }} />
+
+        <Comments comments={schedule.comments ?? []} />
+
+        <details>
+          <summary>Pick a different option</summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (slot) pick({ day, slot });
+            }}
+          >
+            <div className="row">
+              <label>
+                Date
+                <input
+                  type="date"
+                  required
+                  min={schedule.start}
+                  max={schedule.end}
+                  value={day}
+                  onChange={(e) => setDay(e.target.value)}
+                />
+              </label>
+              <label>
+                Time
+                <select value={slot} onChange={(e) => setSlot(e.target.value)}>
+                  {offered.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {slotName(s)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="submit" disabled={busy || !slot}>
+                Pick this option
+              </button>
+            </div>
+            {slot ? (
+              <Who schedule={schedule} candidate={tally(responses, day, slot)} total={responses.length} />
+            ) : (
+              <p className="muted">This launch window leaves that day out.</p>
+            )}
+          </form>
+        </details>
+
+        {schedule.status === "open" &&
+          roster &&
+          (editing ? (
+            <ScheduleForm schedule={schedule} roster={roster} call={call} onDone={() => setEditing(false)} />
+          ) : (
+            <div>
+              <button type="button" onClick={() => setEditing(true)}>
+                Edit launch window
+              </button>
+            </div>
+          ))}
+
+        <div className="row">
+          {schedule.status === "scheduled" && (
+            <>
+              <button type="button" disabled={busy} onClick={() => run(() => call("finish", { id, status: "done" }))}>
+                Mark done
+              </button>
+              <button type="button" disabled={busy} onClick={() => run(() => call("reopen", { id }))}>
+                Undo pick and reopen
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (confirm(`Cancel “${schedule.title}”? This can't be undone.`)) {
+                void run(() => call("finish", { id, status: "cancelled" }));
+              }
+            }}
+          >
+            Cancel launch window
+          </button>
+          <DeleteButton schedule={schedule} call={call} action={{ busy, run }} />
+        </div>
+        {error && <Notice error>{error}</Notice>}
       </div>
-      {error && <Notice error>{error}</Notice>}
-    </section>
+    </details>
   );
 }
 
