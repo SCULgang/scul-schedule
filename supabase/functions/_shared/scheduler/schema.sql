@@ -76,6 +76,8 @@ create table if not exists scheduler_answer (
   slot        varchar(10) not null,
   -- yes, maybe or no
   answer      varchar(5)  not null,
+  -- 1: one of the pilot's (at most 3) starred options, which they'd like best. Null or 0: not.
+  starred     smallint,
   primary key (schedule_id, pilot_id, day, slot)
 );
 
@@ -99,6 +101,7 @@ alter table scheduler_schedule add column if not exists slots      text;
 alter table scheduler_schedule add column if not exists day_slots  text;
 alter table scheduler_schedule add column if not exists edited_at  varchar(24);
 alter table scheduler_response add column if not exists comment    text;
+alter table scheduler_answer   add column if not exists starred    smallint;
 
 -- Supabase gives its public API roles access to new tables. Nothing uses that API: the Edge
 -- Function connects as the tables' owner. So take it all away.

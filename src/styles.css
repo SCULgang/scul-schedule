@@ -980,3 +980,70 @@ label.comment .muted {
   margin-left: auto;
   padding-left: 0.2em;
 }
+
+/* Favourites: up to three times a pilot stars, shown in gold. */
+.slot.starred {
+  box-shadow: inset 0 0 0 1px #ffd84d;
+}
+.slot .slot-star {
+  flex: none;
+  margin-right: 0.15em;
+  color: #ffd84d;
+}
+.months.starring .slot {
+  cursor: crosshair;
+}
+.stars-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+button.star-mode.on {
+  border-color: #ffd84d;
+  background: rgb(255 216 77 / 0.15);
+}
+.star-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex-basis: 100%;
+}
+.star-list li > span,
+.star-text,
+.star-count {
+  color: #ffd84d;
+}
+.star-count {
+  font-size: 0.9rem;
+}
+/* Another launch window's picked time overlaps this one. */
+.caution {
+  color: var(--amber);
+  cursor: help;
+  margin-left: 0.3em;
+}
+.caution:focus-visible {
+  outline: 2px solid var(--cyan);
+  border-radius: 2px;
+}
+.star-list button.link {
+  margin-left: 0.3em;
+}
+/* In a picker day, beside the date: another launch window you're in was picked for an
+   overlapping time. */
+.day {
+  position: relative;
+}
+.day > .caution {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1;
+}

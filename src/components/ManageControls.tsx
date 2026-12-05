@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Call } from "../App";
 import { type Dashboard, type Schedule, slotsOn } from "../lib/api";
-import { bestTimes, type Candidate, tally } from "../lib/best";
+import { bestTimes, type Candidate, clashes, tally } from "../lib/best";
 import { findSlot, formatDay, slotName, when } from "../lib/dates";
 import { ScheduleForm } from "./ScheduleForm";
 import { Notice, useAction } from "./ui";
@@ -10,10 +10,13 @@ import { Notice, useAction } from "./ui";
 export function ManageControls({
   schedule,
   roster,
+  all,
   call,
 }: {
   schedule: Schedule;
   roster: Dashboard["roster"];
+  /** Every launch window you can see, to warn about options that overlap their picked times. */
+  all: Schedule[];
   call: Call;
 }) {
   const { id, chosen } = schedule;
@@ -30,7 +33,11 @@ export function ManageControls({
 
   const pick = (c: { day: string; slot: string }) => {
     const option = `${formatDay(c.day)} · ${slotName(findSlot(schedule, c.slot))}`;
-    if (confirm(`Pick ${option}? Pilots won't be able to change their answers after this.`)) {
+    const overlaps = clashes(schedule, c, all);
+    const warning = overlaps.length ? `
+
+It overlaps the time picked for ${overlaps.map((t) => `“${t}”`).join(", ")}.` : "";
+    if (confirm(`Pick ${option}? Pilots won't be able to change their answers after this.${warning}`)) {
       void run(() => call("pick", { id, day: c.day, slot: c.slot }));
     }
   };
@@ -47,7 +54,8 @@ export function ManageControls({
         <h4>Options most respondents can make</h4>
         <p className="muted">
           Options that more than half of the pilots who responded ({responses.length} so far) marked yes or maybe. Not
-          everyone has to be free. Picking an option stops answers changing.
+          everyone has to be free. Between options as many can make, the ones most starred as favourites come first.
+          Picking an option stops answers changing.
         </p>
         {best.length ? (
           // Grouped by day, best day first, each collapsed to one line until opened.
@@ -56,6 +64,8 @@ export function ManageControls({
               const top = options[0];
               const picked = options.some(isChosen);
               const available = top.yes.length + top.maybe.length;
+              const stars = options.reduce((n, c) => n + c.starred.length, 0);
+              const overlapping = options.some((c) => clashes(schedule, c, all).length);
               return (
                 <ResultDay key={day} picked={picked}>
                   <summary>
@@ -64,12 +74,21 @@ export function ManageControls({
                       {options.length} option{options.length === 1 ? "" : "s"} · best: {findSlot(schedule, top.slot).label},{" "}
                       {available} of {responses.length}
                     </span>
+                    {stars > 0 && (
+                      <span className="star-count" title={`Starred ${stars} time${stars === 1 ? "" : "s"}`}>
+                        <span aria-hidden="true">★</span> {stars}
+                        <span className="sr-only"> star{stars === 1 ? "" : "s"}</span>
+                      </span>
+                    )}
+                    {overlapping && (
+                      <Caution titles={[...new Set(options.flatMap((c) => clashes(schedule, c, all)))]} />
+                    )}
                     {picked && <span className="badge filled">Picked</span>}
                   </summary>
                   <ul className="candidates">
                     {options.map((c) => (
                       <li key={c.slot} className={isChosen(c) ? "chosen" : ""}>
-                        <Who schedule={schedule} candidate={c} total={responses.length} showDay={false} />
+                        <Who schedule={schedule} candidate={c} total={responses.length} all={all} showDay={false} />
                         <button type="button" disabled={busy || isChosen(c)} onClick={() => pick(c)}>
                           {isChosen(c) ? "Picked" : "Pick this option"}
                         </button>
@@ -121,7 +140,7 @@ export function ManageControls({
               </button>
             </div>
             {slot ? (
-              <Who schedule={schedule} candidate={tally(responses, day, slot)} total={responses.length} />
+              <Who schedule={schedule} candidate={tally(responses, day, slot)} total={responses.length} all={all} />
             ) : (
               <p className="muted">This launch window leaves that day out.</p>
             )}
@@ -262,15 +281,18 @@ function Who({
   schedule,
   candidate: c,
   total,
+  all,
   showDay = true,
 }: {
   schedule: Schedule;
   candidate: Candidate;
   total: number;
+  all: Schedule[];
   /** Off inside a day's group, which already names it. */
   showDay?: boolean;
 }) {
   const available = c.yes.length + c.maybe.length;
+  const overlaps = clashes(schedule, c, all);
   return (
     <div>
       <strong>
@@ -282,9 +304,29 @@ function Who({
           {available} of {total} ({Math.round((available / total) * 100)}%)
         </span>
       )}
+      {overlaps.length > 0 && <Caution titles={overlaps} />}
+      {c.starred.length > 0 && (
+        <div className="star-text">
+          <span aria-hidden="true">★</span> Starred by: {c.starred.join(", ")}
+        </div>
+      )}
       {c.yes.length > 0 && <div className="yes-text">✓ Yes: {c.yes.join(", ")}</div>}
       {c.maybe.length > 0 && <div className="maybe-text">? Maybe: {c.maybe.join(", ")}</div>}
       {c.unavailable.length > 0 && <div className="muted">Not available: {c.unavailable.join(", ")}</div>}
     </div>
+  );
+}
+
+/**
+ * A warning that an option overlaps the time picked for other launch windows, named when hovered
+ * or focused, and read out by screen readers.
+ */
+export function Caution({ titles, text: given }: { titles?: string[]; text?: string }) {
+  const text = given ?? `Overlaps the time picked for ${(titles ?? []).map((t) => `“${t}”`).join(", ")}`;
+  return (
+    // Focusable, so keyboard users can see the tooltip too.
+    <span className="caution" tabIndex={0} title={text} aria-label={text} role="img">
+      ⚠
+    </span>
   );
 }

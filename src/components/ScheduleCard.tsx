@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import type { Availability } from "../lib/api";
+import type { Availability, Option } from "../lib/api";
 import type { Call } from "../App";
 import { type Dashboard, MAX_COMMENT, type Schedule } from "../lib/api";
-import { offeredOnly, previousAnswers } from "../lib/best";
+import { clashes, offeredOnly, previousAnswers } from "../lib/best";
 import { downloadIcs, googleCalendarLink } from "../lib/calendar";
 import { findSlot, formatDay, slotName, when } from "../lib/dates";
 import { shareLink } from "../lib/share";
 import { AvailabilityPicker } from "./AvailabilityPicker";
-import { DeleteButton, ManageControls } from "./ManageControls";
+import { Caution, DeleteButton, ManageControls } from "./ManageControls";
 import { Notice, useAction } from "./ui";
 
 /** Whether two sets of answers are the same, whatever order they're in. */
@@ -17,6 +17,12 @@ const sameAnswers = (a: Availability, b: Availability) => {
       .flatMap(([day, answers]) => Object.entries(answers).map(([slot, answer]) => `${day}/${slot}=${answer}`))
       .sort()
       .join();
+  return flat(a) === flat(b);
+};
+
+/** Whether two lists of stars are the same, whatever order they're in. */
+const sameStars = (a: Option[], b: Option[]) => {
+  const flat = (v: Option[]) => v.map((o) => `${o.day}/${o.slot}`).sort().join();
   return flat(a) === flat(b);
 };
 
@@ -90,6 +96,9 @@ export function ScheduleCard({
             <strong>
               {formatDay(chosen.day)} · {slotName(findSlot(schedule, chosen.slot))}
             </strong>
+            {clashes(schedule, chosen, dashboard.schedules).length > 0 && (
+              <> <Caution titles={clashes(schedule, chosen, dashboard.schedules)} /></>
+            )}
             <div className="row">
               <a href={googleCalendarLink(schedule)} target="_blank" rel="noreferrer">
                 Add to Google Calendar<span className="sr-only"> (opens in a new tab)</span>
@@ -117,7 +126,7 @@ export function ScheduleCard({
         {!schedule.invited && schedule.canManage && (
           <p className="muted">You manage this launch window but aren't one of the pilots filling it out.</p>
         )}
-        {schedule.canManage && active && <ManageControls schedule={schedule} roster={dashboard.roster} call={call} />}
+        {schedule.canManage && active && <ManageControls schedule={schedule} roster={dashboard.roster} all={dashboard.schedules} call={call} />}
         {schedule.canManage && !active && (
           <div className="row">
             <DeleteButton schedule={schedule} call={call} />
@@ -144,6 +153,14 @@ function MyAvailability({
   const [edited, setValue] = useState(prefill?.availability ?? schedule.mine);
   // The schedule may have been edited since: drop answers to times it no longer offers.
   const value = offeredOnly(schedule, edited);
+  // An API from before stars sends none. Never filled in from another launch window.
+  const savedStars = schedule.myStars ?? [];
+  const [starChoice, setStars] = useState(savedStars);
+  // Only stars on times still answered yes or maybe: changing one to no or blank takes its star.
+  const stars = starChoice.filter((o) => {
+    const answer = value[o.day]?.[o.slot];
+    return answer === "yes" || answer === "maybe";
+  });
   const [saved, setSaved] = useState(false);
   const [saves, setSaves] = useState(0);
   // An API from before comments sends none: treat that as no comment, so the site can go live
@@ -155,7 +172,8 @@ function MyAvailability({
   const empty = !Object.keys(value).length && !comment.trim();
   const canSave = answered || !empty || !!schedule.savedAt;
   // The server trims comments, so spaces at either end aren't a change.
-  const unsaved = !sameAnswers(value, schedule.mine) || comment.trim() !== savedComment;
+  const unsaved =
+    !sameAnswers(value, schedule.mine) || !sameStars(stars, savedStars) || comment.trim() !== savedComment;
   const saveLabel = answered || schedule.savedAt ? "Update my availability" : "Save my availability";
 
   useEffect(() => {
@@ -196,6 +214,12 @@ function MyAvailability({
           setValue(next);
           setSaved(false);
         }}
+        stars={stars}
+        all={all}
+        onStarsChange={(next) => {
+          setStars(next);
+          setSaved(false);
+        }}
       />
       <label className="comment">
         Comment for the organizers (optional)
@@ -224,7 +248,7 @@ function MyAvailability({
           aria-disabled={busy || !canSave}
           onClick={async () => {
             if (busy || !canSave) return;
-            const sent = { id: schedule.id, availability: value, comment: comment.trim() };
+            const sent = { id: schedule.id, availability: value, comment: comment.trim(), stars };
             if (!(await run(() => call("submit", sent)))) return;
             // Shows the comment as saved, trimmed, unless it was changed meanwhile.
             setComment((now) => (now === comment ? sent.comment : now));

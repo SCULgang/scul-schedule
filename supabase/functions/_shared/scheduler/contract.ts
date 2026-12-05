@@ -38,6 +38,17 @@ export type Availability = Record<string, Record<string, Answer>>;
  */
 export type DayOverrides = Record<string, string[]>;
 
+/** One option: a day ("YYYY-MM-DD") and a time slot id. */
+export interface Option {
+  day: string;
+  slot: string;
+}
+/**
+ * How many options a pilot can star as the ones they'd like best, to help the organizer choose
+ * between many that work. Only times they said yes or maybe to can be starred.
+ */
+export const MAX_STARS = 3;
+
 /** scul.org groups that can use the scheduler. Other groups, like Public and Xray, can't sign in. */
 export const MEMBER_GROUPS = ["Administrator", "Operator", "Pilot", "Cadet"] as const;
 /** Of those, the groups that can create schedules. Cadets can only fill them out. */
@@ -93,12 +104,14 @@ export interface Schedule {
   /** Pilots whose answers count, by name. */
   respondents: { id: number; name: string }[];
   mine: Availability;
+  /** The options you starred, at most MAX_STARS, all ones you said yes or maybe to. */
+  myStars: Option[];
   /** Your comment for the schedule's creator and admins, saved with your answers. "" for none. */
   myComment: string;
   /** How many other pilots whose answers count said yes or maybe. */
   others: Record<string, Record<string, { yes: number; maybe: number }>>;
   /** Everyone's answers by name: for managers only, null for everyone else. */
-  responses: { id: number; name: string; availability: Availability }[] | null;
+  responses: { id: number; name: string; availability: Availability; stars: Option[] }[] | null;
   /**
    * Pilots' comments, by name, counted by the same rules as their answers: for managers only,
    * null for everyone else.
@@ -122,10 +135,11 @@ export interface Operations {
   signOut: { args: object; result: null };
   dashboard: { args: object; result: Dashboard };
   /**
-   * Replaces your answers and your comment. Sending no answers and no comment withdraws your
-   * response. Leaving the comment out keeps the one saved.
+   * Replaces your answers, stars and comment. Sending no answers and no comment withdraws your
+   * response. Leaving the comment out keeps the one saved; leaving the stars out keeps those still
+   * answered yes or maybe.
    */
-  submit: { args: { id: string; availability: Availability; comment?: string }; result: null };
+  submit: { args: { id: string; availability: Availability; comment?: string; stars?: Option[] }; result: null };
   /** Members of CREATOR_GROUPS only. */
   create: { args: ScheduleSettings; result: { id: string } };
   // Its creator and admins only:

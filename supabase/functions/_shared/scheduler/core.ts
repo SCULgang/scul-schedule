@@ -15,10 +15,12 @@ import {
   MAX_NOTE,
   MAX_SLOT_LABEL,
   MAX_SLOTS,
+  MAX_STARS,
   MAX_TITLE,
   MAX_WINDOW_DAYS,
   MEMBER_GROUPS,
   type Operations,
+  type Option,
   type Schedule,
   type ScheduleSettings,
   slotsOn,
@@ -62,7 +64,15 @@ export interface SchedulerDB {
   scheduler_used_assertion: { jti: string; expires_at: string };
   scheduler_schedule: ScheduleRow;
   scheduler_invitee: { schedule_id: string; pilot_id: number };
-  scheduler_answer: { schedule_id: string; pilot_id: number; day: string; slot: string; answer: Answer };
+  scheduler_answer: {
+    schedule_id: string;
+    pilot_id: number;
+    day: string;
+    slot: string;
+    answer: Answer;
+    /** 1 for a starred option; null or 0 for the rest. */
+    starred: number | null;
+  };
   scheduler_response: { schedule_id: string; pilot_id: number; saved_at: string; comment: string | null };
 }
 
@@ -206,6 +216,26 @@ function parseAvailability(value: unknown, schedule: ScheduleRow): AnswerCell[] 
     }
   }
   return cells;
+}
+
+/**
+ * The options starred, as "day/slot" keys. Each must be one of `cells` answered yes or maybe;
+ * repeats count once.
+ */
+function parseStars(value: unknown, cells: AnswerCell[]): Set<string> {
+  if (!Array.isArray(value)) throw bad("Those stars aren't valid.");
+  const available = new Set(cells.filter((c) => c.answer !== "no").map((c) => `${c.day}/${c.slot}`));
+  const stars = new Set<string>();
+  for (const star of value) {
+    if (!isObject(star) || typeof star.day !== "string" || typeof star.slot !== "string") {
+      throw bad("Those stars aren't valid.");
+    }
+    const key = `${star.day}/${star.slot}`;
+    if (!available.has(key)) throw bad("Only times you said yes or maybe to can be starred.");
+    stars.add(key);
+  }
+  if (stars.size > MAX_STARS) throw bad(`Star at most ${MAX_STARS} options.`);
+  return stars;
 }
 
 // ───────────────────────────── Sessions ─────────────────────────────
@@ -361,7 +391,7 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
     ? await db
         .selectFrom("scheduler_answer as a")
         .innerJoin("scheduler_pilot as p", "p.id", "a.pilot_id")
-        .select(["a.schedule_id", "a.pilot_id", "a.day", "a.slot", "a.answer", "p.name", "p.on_roster"])
+        .select(["a.schedule_id", "a.pilot_id", "a.day", "a.slot", "a.answer", "a.starred", "p.name", "p.on_roster"])
         .where("a.schedule_id", "in", ids)
         .execute()
     : [];
@@ -375,19 +405,21 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
         .execute()
     : [];
 
+  type PilotAnswers = { id: number; name: string; availability: Availability; stars: Option[] };
   const invitedTo = new Map<string, { id: number; name: string }[]>();
   for (const { schedule_id, id, name } of invitees) push(invitedTo, schedule_id, { id, name });
   /** Everyone who answered each schedule, invited or not. */
-  const answered = new Map<string, Map<number, { id: number; name: string; availability: Availability }>>();
+  const answered = new Map<string, Map<number, PilotAnswers>>();
   const openToAll = new Set(rows.filter((s) => s.audience === "all").map((s) => s.id));
   for (const a of answers) {
     // Pilots who have lost access only count where they're still invited.
     if (!a.on_roster && openToAll.has(a.schedule_id)) continue;
     const pilots = answered.get(a.schedule_id) ?? new Map();
     answered.set(a.schedule_id, pilots);
-    const theirs = pilots.get(a.pilot_id) ?? { id: a.pilot_id, name: a.name, availability: {} };
+    const theirs: PilotAnswers = pilots.get(a.pilot_id) ?? { id: a.pilot_id, name: a.name, availability: {}, stars: [] };
     pilots.set(a.pilot_id, theirs);
     theirs.availability[a.day] = { ...theirs.availability[a.day], [a.slot]: a.answer };
+    if (a.starred === 1) theirs.stars.push({ day: a.day, slot: a.slot });
   }
   const mySaves = new Map(saves.filter((r) => r.pilot_id === me.id).map((r) => [r.schedule_id, r]));
   const commented = new Map<string, { id: number; name: string; comment: string; savedAt: string; onRoster: boolean }[]>();
@@ -400,7 +432,7 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
   const schedules = rows.map((s): Schedule => {
     const { audience, slots, days } = stored(s);
     const invited = audience === "selected" ? (invitedTo.get(s.id) ?? []).sort(byName) : null;
-    const all = answered.get(s.id) ?? new Map<number, { id: number; name: string; availability: Availability }>();
+    const all = answered.get(s.id) ?? new Map<number, PilotAnswers>();
     // Only invited pilots' answers count. Uninvited pilots keep theirs, in case they're invited again.
     const responses = (invited ? invited.flatMap((p) => all.get(p.id) ?? []) : [...all.values()]).sort(byName);
     const others: Schedule["others"] = {};
@@ -415,7 +447,8 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
         }
       }
     }
-    const mine = responses.find((r) => r.id === me.id)?.availability ?? {};
+    const myResponse = responses.find((r) => r.id === me.id);
+    const mine = myResponse?.availability ?? {};
     const saved = mySaves.get(s.id)?.saved_at ?? null;
     // Comments count by the same rules as answers: only invited pilots', and for a schedule open
     // to all, only pilots still on the roster.
@@ -447,6 +480,7 @@ async function dashboard(db: Db, me: PilotRow): Promise<Dashboard> {
       invitees: invited && invited.map((p) => ({ ...p, responded: all.has(p.id) })),
       respondents: responses.map(({ id, name }) => ({ id, name })),
       mine,
+      myStars: (myResponse?.stars ?? []).sort((a, b) => a.day.localeCompare(b.day) || a.slot.localeCompare(b.slot)),
       myComment: mySaves.get(s.id)?.comment ?? "",
       others,
       responses: manager ? responses : null,
@@ -536,6 +570,24 @@ async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
       .where("schedule_id", "=", id)
       .where("pilot_id", "=", me.id)
       .executeTakeFirst();
+    // Left out, as by a page loaded before stars existed: keep the ones saved, while they're
+    // still answered yes or maybe.
+    const stars =
+      args.stars === undefined
+        ? new Set(
+            (
+              await trx
+                .selectFrom("scheduler_answer")
+                .select(["day", "slot"])
+                .where("schedule_id", "=", id)
+                .where("pilot_id", "=", me.id)
+                .where("starred", "=", 1)
+                .execute()
+            )
+              .map((a) => `${a.day}/${a.slot}`)
+              .filter((key) => cells.some((c) => c.answer !== "no" && `${c.day}/${c.slot}` === key)),
+          )
+        : parseStars(args.stars, cells);
     // Left out, as by a page loaded before comments existed: keep the one saved.
     const comment = args.comment === undefined ? (before?.comment ?? "") : parseText(args.comment, MAX_COMMENT, "comment");
     await trx.deleteFrom("scheduler_answer").where("schedule_id", "=", id).where("pilot_id", "=", me.id).execute();
@@ -543,7 +595,7 @@ async function submit(db: Db, me: PilotRow, args: Record<string, unknown>) {
     if (cells.length) {
       await trx
         .insertInto("scheduler_answer")
-        .values(cells.map((cell) => ({ ...mine, ...cell })))
+        .values(cells.map((cell) => ({ ...mine, ...cell, starred: stars.has(`${cell.day}/${cell.slot}`) ? 1 : null })))
         .execute();
     }
     if (cells.length || comment) {

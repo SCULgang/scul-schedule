@@ -8,6 +8,8 @@ export interface Candidate {
   maybe: string[];
   /** Respondents who said no or left it blank. */
   unavailable: string[];
+  /** Respondents who starred it as one of the options they'd like best. */
+  starred: string[];
 }
 
 /** Who can make one time, out of everyone who has responded. */
@@ -20,13 +22,16 @@ export function tally(responses: NonNullable<Schedule["responses"]>, day: string
     yes: named((a) => a === "yes"),
     maybe: named((a) => a === "maybe"),
     unavailable: named((a) => a !== "yes" && a !== "maybe"),
+    // An API from before stars sends none.
+    starred: responses.filter((r) => r.stars?.some((s) => s.day === day && s.slot === slot)).map((r) => r.name),
   };
 }
 
 /**
  * The offered times more than half of the respondents can make (yes or maybe), best first. It's
  * worked out per slot: being free at different times of the same day doesn't get people together.
- * Pilots who haven't responded don't count either way.
+ * Pilots who haven't responded don't count either way. Between options as many can make, the
+ * most starred come first, then the most definite.
  */
 export function bestTimes(schedule: Pick<Schedule, "start" | "end" | "slots" | "days" | "responses">): Candidate[] {
   const responses = schedule.responses ?? [];
@@ -34,7 +39,9 @@ export function bestTimes(schedule: Pick<Schedule, "start" | "end" | "slots" | "
   return daysBetween(schedule.start, schedule.end)
     .flatMap((day) => slotsOn(schedule, day).map((slot) => tally(responses, day, slot.id)))
     .filter((c) => available(c) * 2 > responses.length)
-    .sort((a, b) => available(b) - available(a) || b.yes.length - a.yes.length);
+    .sort(
+      (a, b) => available(b) - available(a) || b.starred.length - a.starred.length || b.yes.length - a.yes.length,
+    );
 }
 
 /** Only the answers to times the schedule offers. */
@@ -58,6 +65,55 @@ const span = (slot: TimeSlot) =>
   slot.start && slot.end
     ? { start: minutes(slot.start), end: minutes(slot.end) + (slot.overnight ? 24 * 60 : 0) }
     : null;
+
+/** An option's minutes since 1970, start and end. A time without hours takes the whole day. */
+function interval(schedule: Pick<Schedule, "slots">, day: string, slotId: string) {
+  const midnight = Date.parse(`${day}T00:00:00Z`) / 60_000;
+  const slot = schedule.slots.find((s) => s.id === slotId);
+  const hours = slot && span(slot);
+  return hours ? { start: midnight + hours.start, end: midnight + hours.end } : { start: midnight, end: midnight + DAY_MINUTES };
+}
+
+/**
+ * Other launch windows whose picked time overlaps this option, by title. Times are compared by
+ * their hours; one without hours takes up its whole day.
+ */
+export function clashes(
+  schedule: Pick<Schedule, "id" | "slots">,
+  option: { day: string; slot: string },
+  all: Pick<Schedule, "id" | "title" | "status" | "chosen" | "slots">[],
+): string[] {
+  const mine = interval(schedule, option.day, option.slot);
+  return all
+    .filter((other) => {
+      if (other.id === schedule.id || other.status !== "scheduled" || !other.chosen) return false;
+      const theirs = interval(other, other.chosen.day, other.chosen.slot);
+      return mine.start < theirs.end && theirs.start < mine.end;
+    })
+    .map((other) => other.title);
+}
+
+/**
+ * Launch windows you're taking part in whose picked time overlaps any time this one offers on a
+ * day, each with the time picked: "“Holiday party” (Night, 17:00–22:00)".
+ */
+export function dayClashes(
+  schedule: Pick<Schedule, "id" | "slots" | "days">,
+  day: string,
+  all: Pick<Schedule, "id" | "title" | "status" | "chosen" | "slots" | "invited">[],
+): string[] {
+  const offered = slotsOn(schedule, day);
+  return all
+    .filter(
+      (other) =>
+        other.invited && offered.some((slot) => clashes(schedule, { day, slot: slot.id }, [other]).length),
+    )
+    .map((other) => {
+      const slot = other.slots.find((s) => s.id === other.chosen!.slot);
+      const hours = slot?.start && slot.end ? `, ${slot.start}–${slot.end}${slot.overnight ? " overnight" : ""}` : "";
+      return `“${other.title}” (${slot?.label ?? "picked time"}${hours}${other.chosen!.day === day ? "" : `, ${other.chosen!.day}`})`;
+    });
+}
 
 const PREFERENCE: Record<Answer, number> = { yes: 0, maybe: 1, no: 2 };
 
