@@ -331,7 +331,7 @@ describe.each(databases)("API on %s", (_name, open) => {
     expect(forBob.invitees?.find((p) => p.id === BOB)).toMatchObject({ responded: false });
     expect(forBob.respondents).toEqual([{ id: ANN, name: "Änn 🚲" }]);
 
-    expect((await see(admin, id))?.responses).toEqual([{ id: ANN, name: "Änn 🚲", availability: AVAILABILITY }]);
+    expect((await see(admin, id))?.responses).toEqual([{ id: ANN, name: "Änn 🚲", availability: AVAILABILITY, stars: [] }]);
 
     await api.call(ann, "submit", { id, availability: { "2026-12-07": { night: "yes" } } });
     expect((await see(ann, id))?.mine).toEqual({ "2026-12-07": { night: "yes" } });
@@ -372,6 +372,30 @@ describe.each(databases)("API on %s", (_name, open) => {
 
     await expect(api.call(bob, "submit", { id, availability: {}, comment: "x".repeat(1001) })).rejects.toThrow("400");
     await expect(api.call(bob, "submit", { id, availability: {}, comment: 5 as unknown as string })).rejects.toThrow("400");
+  });
+
+  it("saves up to three stars on yes or maybe answers, shown only to managers", async () => {
+    const id = await create();
+    const morning = { day: "2026-12-05", slot: "morning" };
+    const night = { day: "2026-12-05", slot: "night" };
+    await api.call(ann, "submit", { id, availability: AVAILABILITY, stars: [night, morning, night] });
+    expect((await see(ann, id))?.myStars).toEqual([morning, night]);
+    expect((await see(admin, id))?.responses?.[0].stars).toHaveLength(2);
+    expect((await see(bob, id))?.responses).toBeNull();
+
+    // A page that doesn't send stars keeps the ones still answered yes or maybe.
+    await api.call(ann, "submit", { id, availability: { "2026-12-05": { morning: "no", night: "maybe" } } });
+    expect((await see(ann, id))?.myStars).toEqual([night]);
+    await api.call(ann, "submit", { id, availability: AVAILABILITY, stars: [] });
+    expect((await see(ann, id))?.myStars).toEqual([]);
+
+    const many = { "2026-12-05": { morning: "yes", day: "yes", night: "yes" }, "2026-12-06": { morning: "yes" } } as const;
+    const four = [morning, night, { day: "2026-12-05", slot: "day" }, { day: "2026-12-06", slot: "morning" }];
+    await expect(api.call(ann, "submit", { id, availability: many, stars: four })).rejects.toThrow("400");
+    // Only on times answered yes or maybe.
+    const noOnly = { "2026-12-05": { morning: "no" } } as const;
+    await expect(api.call(ann, "submit", { id, availability: noOnly, stars: [morning] })).rejects.toThrow("400");
+    await expect(api.call(ann, "submit", { id, availability: many, stars: "x" as never })).rejects.toThrow("400");
   });
 
   it("refuses bad answers and bad schedules", async () => {

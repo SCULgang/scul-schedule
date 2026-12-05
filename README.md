@@ -22,6 +22,14 @@ BBS and HAL. Times are shown in 24-hour form.
   **comment** for the launch window's creator and admins, saved and edited along with their
   answers. A comment on its own, without answers, doesn't count as answering.
 
+  Pilots can also **star** up to three times they'd like best: pressing **Star favourites** makes
+  pressing a time star it, or take its star away, instead of changing its answer. Starring a
+  blank or no makes it yes, and changing a starred time to no or blank takes its star. Stars are
+  saved with the answers, and only managers see them.
+
+  A ⚠ beside a date warns that a time it offers overlaps the time picked for another launch
+  window they're taking part in; hovering or focusing it names that launch window and its time.
+
   A tab on the side of each calendar row clears that week, and pressing it again puts the
   answers back.
   A launch window they haven't answered yet starts filled in from their answers to the newest
@@ -59,7 +67,10 @@ BBS and HAL. Times are shown in 24-hour form.
   removed.
 
 Managers see every option (a day and time) that **more than half of the pilots who responded**
-can make, and who those pilots are, then pick one, after a confirmation. All of this is in a
+can make, and who those pilots are, then pick one, after a confirmation. Among options as many
+can make, the most starred come first, and each shows who starred it. An option, or a picked
+time, that overlaps the time picked for another launch window gets a ⚠, which names that launch
+window when hovered or focused, and picking it says so too. All of this is in a
 **Manage** section that starts collapsed. Options are grouped by day, best day first,
 each collapsed to one line until opened. Below them, managers see pilots' comments, newest first. Comments follow the same
 rules as answers: only invited pilots' count. They can also pick an option that isn't on
@@ -109,6 +120,10 @@ npm ci
 npm run dev:api   # the real API, on a temporary in-memory Postgres
 npm run dev       # http://localhost:5173, in a second terminal
 ```
+
+`npm run dev:api -- --demo` starts with some launch windows already answered, with stars, and one
+picked time the others overlap. To run a second copy beside the first, set `DEV_API_PORT` and
+`DEV_SITE` for the API, and `VITE_API_URL` and `--port` for `vite`.
 
 Use "Sign in locally" with a pilot id: 1 is an Administrator, 2 an Operator, 3, 4 and 7 are in
 the Pilot group, 5 and 6 are Cadets, who can't create launch windows, and 8 is in the Public group,

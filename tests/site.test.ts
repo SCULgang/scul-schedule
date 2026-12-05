@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { abbreviations, spokenName } from "../src/components/AvailabilityPicker";
 import { byLastFlown } from "../src/components/PilotPicker";
 import { type Answer, type Availability, type Schedule, THREE_PARTS, WHOLE_DAY } from "../src/lib/api";
-import { bestTimes, carriedOver, offeredOnly, previousAnswers } from "../src/lib/best";
+import { bestTimes, carriedOver, clashes, dayClashes, offeredOnly, previousAnswers } from "../src/lib/best";
 import { googleCalendarLink, toIcs } from "../src/lib/calendar";
 import { daysBetween, hasPassed, monthsBetween, slotHours, weekOf } from "../src/lib/dates";
 
@@ -28,6 +28,7 @@ const base: Schedule = {
   invitees: [],
   respondents: [],
   mine: {},
+  myStars: [],
   myComment: "",
   others: {},
   responses: [],
@@ -38,6 +39,7 @@ const nights = (...answers: (Answer | undefined)[]) =>
     id,
     name: `P${id}`,
     availability: { [DAY]: night ? { night } : {} } as Availability,
+    stars: [],
   }));
 
 describe("bestTimes", () => {
@@ -45,7 +47,7 @@ describe("bestTimes", () => {
     expect(bestTimes({ ...base, responses: nights("yes", "no") })).toEqual([]);
     expect(bestTimes({ ...base, responses: nights("yes", "yes", undefined, "no") })).toEqual([]);
     expect(bestTimes({ ...base, responses: nights("yes", "maybe", "no") })).toEqual([
-      { day: DAY, slot: "night", yes: ["P0"], maybe: ["P1"], unavailable: ["P2"] },
+      { day: DAY, slot: "night", yes: ["P0"], maybe: ["P1"], unavailable: ["P2"], starred: [] },
     ]);
   });
 
@@ -58,8 +60,8 @@ describe("bestTimes", () => {
 
   it("doesn't add up different slots of one day", () => {
     const responses: NonNullable<Schedule["responses"]> = [
-      { id: 1, name: "A", availability: { [DAY]: { morning: "yes" as const } } },
-      { id: 2, name: "B", availability: { [DAY]: { night: "yes" as const } } },
+      { id: 1, name: "A", availability: { [DAY]: { morning: "yes" as const } }, stars: [] },
+      { id: 2, name: "B", availability: { [DAY]: { night: "yes" as const } }, stars: [] },
     ];
     expect(bestTimes({ ...base, responses })).toEqual([]);
   });
@@ -71,8 +73,21 @@ describe("bestTimes", () => {
       availability: {
         [DAY]: { morning: id < 3 ? "yes" : "no", day: "maybe", night: id < 3 ? "yes" : "maybe" },
       } as Schedule["mine"],
+      stars: [],
     }));
     expect(bestTimes({ ...base, responses }).map((c) => c.slot)).toEqual(["night", "day", "morning"]);
+  });
+
+  it("puts the most starred first among options as many can make", () => {
+    const responses = [1, 2].map((id) => ({
+      id,
+      name: `P${id}`,
+      availability: { [DAY]: { morning: "yes", night: "yes" } } as Schedule["mine"],
+      stars: id === 2 ? [{ day: DAY, slot: "night" }] : [],
+    }));
+    const best = bestTimes({ ...base, responses });
+    expect(best.map((c) => c.slot)).toEqual(["night", "morning"]);
+    expect(best[0].starred).toEqual(["P2"]);
   });
 
   it("only suggests times the schedule offers", () => {
@@ -277,4 +292,45 @@ it("lists pilots by when they last flew, newest first, then those who never have
     { id: 4, name: "Ann", lastMissionDate: "2026-11-21" },
   ];
   expect(pilots.sort(byLastFlown).map((p) => p.name)).toEqual(["Ann", "Bee", "Old", "Never"]);
+});
+
+describe("clashes", () => {
+  const picked = (id: string, title: string, day: string, slot: string, status: Schedule["status"] = "scheduled") => ({
+    ...base,
+    id,
+    title,
+    status,
+    chosen: { day, slot },
+  });
+
+  it("finds other launch windows picked for overlapping hours", () => {
+    const others = [
+      picked("b", "Night ride", DAY, "night"),
+      picked("c", "Brunch", DAY, "morning"),
+      picked("d", "Cancelled", DAY, "night", "cancelled"),
+      picked("e", "Next day", "2026-12-06", "night"),
+    ];
+    expect(clashes(base, { day: DAY, slot: "night" }, others)).toEqual(["Night ride"]);
+    // 12:00–17:00 only touches morning and night, so it doesn't overlap them.
+    expect(clashes(base, { day: DAY, slot: "day" }, others)).toEqual([]);
+    // Not itself.
+    expect(clashes(base, { day: DAY, slot: "night" }, [picked("a", "Same", DAY, "night")])).toEqual([]);
+  });
+
+  it("warns pilots about days that overlap a launch window they're taking part in", () => {
+    const party = picked("b", "Party", DAY, "night");
+    expect(dayClashes(base, DAY, [party])).toEqual(["“Party” (Night, 17:00–22:00)"]);
+    expect(dayClashes(base, DAY, [{ ...party, invited: false }])).toEqual([]);
+    expect(dayClashes(base, "2026-12-06", [party])).toEqual([]);
+    // Only times this day offers count.
+    expect(dayClashes({ ...base, days: { [DAY]: ["morning"] } }, DAY, [party])).toEqual([]);
+  });
+
+  it("takes a whole day for a time without hours, and the next morning for an overnight one", () => {
+    const allDay = { ...base, slots: WHOLE_DAY };
+    expect(clashes(allDay, { day: DAY, slot: "all" }, [picked("b", "Brunch", DAY, "morning")])).toEqual(["Brunch"]);
+    const late = { ...base, id: "z", slots: [{ id: "late", label: "Late", start: "22:00", end: "04:00", overnight: true as const }] };
+    const lateRide = { ...picked("b", "Late ride", DAY, "late"), slots: late.slots };
+    expect(clashes({ ...base, slots: WHOLE_DAY }, { day: "2026-12-06", slot: "all" }, [lateRide])).toEqual(["Late ride"]);
+  });
 });

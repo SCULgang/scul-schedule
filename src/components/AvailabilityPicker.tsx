@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from "react";
-import { type Answer, type Availability, type Schedule, slotsOn, type TimeSlot } from "../lib/api";
-import { offeredOnly } from "../lib/best";
-import { daysBetween, formatDay, isWeekend, monthsBetween, slotHours, slotName, today } from "../lib/dates";
+import { type Answer, type Availability, MAX_STARS, type Option, type Schedule, slotsOn, type TimeSlot } from "../lib/api";
+import { dayClashes, offeredOnly } from "../lib/best";
+import { Caution } from "./ManageControls";
+import { daysBetween, findSlot, formatDay, isWeekend, monthsBetween, slotHours, slotName, today } from "../lib/dates";
 
 const NEXT: Record<Answer | "none", Answer | undefined> = { none: "yes", yes: "maybe", maybe: "no", no: undefined };
 const SYMBOL: Record<Answer, string> = { yes: "✓", maybe: "?", no: "✗" };
@@ -82,10 +83,19 @@ export function AvailabilityPicker({
   onChange,
   disabled,
   saves = 0,
+  stars = [],
+  onStarsChange,
+  all = [],
 }: {
   schedule: Schedule;
   value: Availability;
   onChange: (value: Availability) => void;
+  /** The options starred as favourites, all answered yes or maybe. */
+  stars?: Option[];
+  /** Left out, there's no star mode. */
+  onStarsChange?: (stars: Option[]) => void;
+  /** Every launch window you can see, to warn about days that overlap a time picked for one you're in. */
+  all?: Schedule[];
   disabled?: boolean;
   /** How many times the answers have been saved: each save ends what Undo can put back. */
   saves?: number;
@@ -99,6 +109,32 @@ export function AvailabilityPicker({
   const [undo, setUndo] = useState<{ what: string; value: Availability } | null>(null);
   const [template, setTemplate] = useState<Record<string, Answer>>({});
   const [scopeChoice, setScope] = useState<Scope>("all");
+  // While on, pressing a time stars it, or takes its star away, instead of changing its answer.
+  const [starring, setStarring] = useState(false);
+  const starMode = starring && !!onStarsChange && !disabled;
+  const isStarred = (day: string, slot: string) => stars.some((s) => s.day === day && s.slot === slot);
+  const optionName = (o: Option) => `${formatDay(o.day)}, ${findSlot(schedule, o.slot).label}`;
+  const toggleStar = (day: string, slot: TimeSlot) => {
+    if (!onStarsChange) return;
+    if (isStarred(day, slot.id)) {
+      onStarsChange(stars.filter((s) => !(s.day === day && s.slot === slot.id)));
+      setAnnouncement(`${formatDay(day)}, ${slot.label}: star taken away. ${stars.length - 1} of ${MAX_STARS} starred.`);
+      return;
+    }
+    if (stars.length >= MAX_STARS) {
+      setAnnouncement(`You've starred ${MAX_STARS} already. Take a star away first.`);
+      return;
+    }
+    // A favourite has to be a time you can make: starring a blank or no makes it yes.
+    const answer = value[day]?.[slot.id];
+    if (answer !== "yes" && answer !== "maybe") change(withDay(value, day, { ...value[day], [slot.id]: "yes" }));
+    onStarsChange([...stars, { day, slot: slot.id }]);
+    setAnnouncement(
+      `${formatDay(day)}, ${slot.label}: starred${answer === "yes" || answer === "maybe" ? "" : " and marked yes"}. ${
+        stars.length + 1
+      } of ${MAX_STARS} starred.`,
+    );
+  };
   // Undo would bring back answers from before a save, so a save forgets them.
   useEffect(() => {
     setUndo(null);
@@ -389,7 +425,48 @@ export function AvailabilityPicker({
           </div>
         </div>
       )}
-      <div className="months">
+      {onStarsChange && !disabled && (
+        <div className="stars-bar">
+          <button
+            type="button"
+            className={`toggle star-mode ${starring ? "on" : "off"}`}
+            aria-pressed={starring}
+            onClick={() => {
+              setStarring(!starring);
+              setAnnouncement(starring ? "Pressing a time changes its answer again" : "Pressing a time now stars it");
+            }}
+          >
+            <span aria-hidden="true">★ </span>
+            {starring ? "Done starring" : "Star favourites"} ({stars.length} of {MAX_STARS})
+          </button>
+          <span className="muted">
+            {starring
+              ? `Press up to ${MAX_STARS} times you'd like best. Starring a time marks it yes.`
+              : `Optional: star up to ${MAX_STARS} times you'd like best, to help the organizer choose.`}
+          </span>
+          {stars.length > 0 && (
+            <ul className="star-list">
+              {stars.map((o) => (
+                <li key={`${o.day}/${o.slot}`}>
+                  <span aria-hidden="true">★</span> {optionName(o)}
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`Take the star from ${optionName(o)}`}
+                    onClick={() => {
+                      onStarsChange(stars.filter((s) => s !== o));
+                      setAnnouncement(`Star taken from ${optionName(o)}`);
+                    }}
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <div className={`months${starMode ? " starring" : ""}`}>
         {monthsBetween(schedule.start, schedule.end).map((month) => (
           <div key={month.key} className="month">
             <h4>{month.title}</h4>
@@ -408,6 +485,7 @@ export function AvailabilityPicker({
                   const offered = inside ? slotsOn(schedule, day) : [];
                   const left = inside && !offered.length;
                   const together = dayAnswer(day);
+                  const overlaps = offered.length ? dayClashes(schedule, day, all) : [];
                   return (
                     <div
                       key={day}
@@ -437,24 +515,34 @@ export function AvailabilityPicker({
                           {left && <span className="sr-only"> (not offered)</span>}
                         </span>
                       )}
+                      {overlaps.length > 0 && (
+                        <Caution text={`${formatDay(day)} overlaps the time picked for ${overlaps.join(" and ")}`} />
+                      )}
                       {offered.length > 0 &&
                         // Every time keeps its row, so a time a day doesn't offer leaves a gap.
                         schedule.slots.map((slot) => {
                           if (!offered.includes(slot)) return <span key={slot.id} className="slot-gap" aria-hidden="true" />;
                           const answer = value[day]?.[slot.id];
+                          const starred = isStarred(day, slot.id);
                           const { yes = 0, maybe = 0 } = schedule.others[day]?.[slot.id] ?? {};
-                          const mine = answer ? MEANING[answer] : "no answer";
+                          const mine = `${answer ? MEANING[answer] : "no answer"}${starred ? ", starred" : ""}`;
                           const others = yes || maybe ? `. Others: ${yes} yes, ${maybe} maybe` : "";
                           return (
                             <button
                               key={slot.id}
                               type="button"
                               aria-disabled={disabled}
-                              className={`slot ${answer ?? ""}`}
-                              title={slotName(slot)}
+                              className={`slot ${answer ?? ""}${starred ? " starred" : ""}`}
+                              title={starMode ? `${starred ? "Unstar" : "Star"} ${slotName(slot)}` : slotName(slot)}
                               aria-label={`${formatDay(day)}, ${spoken(slot)}: ${mine}${others}`}
-                              onClick={() => !disabled && cycle(day, slot)}
+                              aria-pressed={starMode ? starred : undefined}
+                              onClick={() => !disabled && (starMode ? toggleStar(day, slot) : cycle(day, slot))}
                             >
+                              {starred && (
+                                <span className="slot-star" aria-hidden="true">
+                                  ★
+                                </span>
+                              )}
                               <span className="slot-name">{short[slot.id]}</span>
                               {answer && <span className="slot-mark">{SYMBOL[answer]}</span>}
                               {yes + maybe > 0 && <small>{yes + maybe}</small>}
